@@ -4,7 +4,16 @@ Run a Windows ASTRONEER dedicated server under Wine on Linux amd64 or arm64. The
 
 ## Standalone Docker
 
-Install Docker Engine and the Compose plugin on a Linux host. From this checkout, set the public IPv4 and UDP port, then build and start the game.
+Install Docker Engine and the Compose plugin on a Linux host. From this checkout, select a published tag or digest from [image builds](https://github.com/astroneer-cluster/astro-game-server/actions/workflows/image.yml) or [releases](https://github.com/astroneer-cluster/astro-game-server/releases). Set `ASTRO_IMAGE` to the complete image reference in your private `.env`. Keep that setting for later Compose commands.
+
+```sh
+# Example .env entry, replacing TAG with a published tag
+# ASTRO_IMAGE=ghcr.io/astroneer-cluster/astroneer-game-server:TAG
+docker compose pull game
+docker compose up -d --no-build game
+```
+
+For a local build, leave `ASTRO_IMAGE` unset so the local tag is `astroneer-game-server:local`.
 
 ```sh
 export ASTRO_PORT=8777
@@ -34,8 +43,8 @@ The image defaults to `serve`. It prepares a missing installation and reuses an 
 To customize Wine, automatic updates, Discord, ntfy or status reporting, generate a file locally and mount it read-only at `/astrotux/launcher.toml`. Keep it private. Review `AutoUpdateServer` and `CheckNetwork` before mounting the generated file. Both are enabled by the general-purpose configuration generator.
 
 ```sh
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/config" \
-  astro-game-server:local genconfig -c /config/launcher.toml
+docker compose run --rm --user "$(id -u):$(id -g)" -v "$PWD:/config" \
+  game genconfig -c /config/launcher.toml
 ```
 
 ## Astroneer Cluster
@@ -53,15 +62,21 @@ cargo fmt --check
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 cargo run --locked -- preflight /path/to/dedicated-server
-docker build --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" -t astro-game-server:local .
+docker build --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" -t astroneer-game-server:local .
 cargo build --locked --example fixture
-bash docker/check-image.sh astro-game-server:local
-bash docker/smoke-test.sh astro-game-server:local
+bash docker/check-image.sh astroneer-game-server:local
+bash docker/smoke-test.sh astroneer-game-server:local
 ```
 
 On x86_64 Linux, the Nix flake builds the Rust executable and retains the `AstroTuxLauncher` command. Its wrapper starts the game under `$XDG_DATA_HOME/AstroTuxLauncher` or `~/.local/share/AstroTuxLauncher` by default.
 
-The [image workflow](.github/workflows/image.yml) verifies both platforms natively. The smoke test uses isolated game and PlayFab peers. Actual Steam gameplay and save recovery require a separate trial. Publishing a verified version tag on `main` creates a multi-platform image at `ghcr.io/astroneer-cluster/astro-game-server`. Check [release status](https://github.com/astroneer-cluster/astro-game-server/issues/1) before using a registry tag.
+The [image workflow](.github/workflows/image.yml) verifies both platforms natively. The smoke test uses isolated game and PlayFab peers. Actual Steam gameplay and save recovery require a separate trial. Check [release status](https://github.com/astroneer-cluster/astro-game-server/issues/1) for live validation.
+
+## Publish an image
+
+In **Actions → Game runtime image → Run workflow**, select `main`. The workflow publishes `ghcr.io/astroneer-cluster/astroneer-game-server:sha-<full commit>` after both platforms pass. The run summary includes the immutable pull command. Pull requests and ordinary pushes to `main` run checks only.
+
+For a versioned release, use the [release skill](.agents/skills/astro-game-server-release/SKILL.md). A version tag on a commit from `main` triggers the same checks and publishes the matching Docker tag. The skill writes the GitHub Release notes after verifying the image.
 
 ## License and upstream
 
