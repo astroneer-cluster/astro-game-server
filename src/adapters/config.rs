@@ -54,7 +54,7 @@ impl Default for Config {
             log_path: "logs".into(),
             playfab_api_interval: 2,
             server_status_interval: 3.0,
-            disable_encryption: true,
+            disable_encryption: false,
             wrapper_path: PathBuf::new(),
         }
     }

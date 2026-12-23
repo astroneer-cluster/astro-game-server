@@ -1,6 +1,6 @@
 use std::{
-    env,
-    net::Ipv4Addr,
+    env, io::{self, BufRead, Write}, fs::{self, File},
+    net::{Ipv4Addr,TcpListener,UdpSocket}, thread, time::{Instant,Duration}, sync::mpsc,
     path::PathBuf,
     sync::{
         Arc,
@@ -16,8 +16,8 @@ use signal_hook::{
 
 use crate::adapters::{
     config::Config,
-    ini, network,
-    process::Wine,
+    ini, network, notify::Reporter, rcon::Rcon,
+    process::{Game,Wine,TICK},
     steam::{self, Mode},
 };
 
@@ -105,12 +105,140 @@ fn variable(name: &str) -> Result<Option<String>> {
     }
 }
 
-fn supervise(
-    _config: Config,
-    _wine: Wine,
-    _settings: ini::GameSettings,
-    _version: String,
-    _stop: &AtomicBool,
-) -> Result<()> {
-    todo!()
+fn supervise(config:Config,wine:Wine,settings:ini::GameSettings,version:String,stop:&AtomicBool)->Result<()> {
+    let ini::GameSettings { ip, port, guid, console_port, password } = settings;
+    UdpSocket::bind((Ipv4Addr::UNSPECIFIED,port)).with_context(||format!("bind game UDP {port}"))?;
+    TcpListener::bind((Ipv4Addr::LOCALHOST,console_port)).with_context(||format!("bind RCON TCP {console_port}"))?;
+    if config.check_network {network::check(ip,port,console_port);}
+    if stop.load(Ordering::Relaxed){return Ok(())}
+
+    let reporter=Reporter::new(config.notifications,config.status,&version)?;
+    let mut runtime=Runtime {
+        reporter,
+        log:open_log(&config.log_path)?,
+        debug:config.log_debug_messages,
+        rcon:Rcon::new(console_port,password),
+        registration_interval:Duration::from_secs(config.playfab_api_interval),
+        status_interval:Duration::from_secs_f64(config.server_status_interval),
+    };
+    runtime.log(&format!("Starting Astroneer {version} on {ip}:{port}"));
+    let session=network::PlayFab::prepare(&guid,ip,port)?;
+    if stop.load(Ordering::Relaxed){return Ok(())}
+    let mut game=wine.start()?;
+    let result=runtime.monitor(&mut game,stop,&session);
+    if result.is_err() {
+        runtime.event("crash","Dedicated server exited unexpectedly");
+    }
+    result
+}
+
+fn open_log(directory:&std::path::Path)->Result<File>{
+    fs::create_dir_all(directory).with_context(||format!("create log directory {}",directory.display()))?;
+    File::options().create(true).append(true).open(directory.join("launcher.log")).context("open launcher.log")
+}
+
+fn console()->mpsc::Receiver<String>{
+    let (tx,rx)=mpsc::sync_channel(16);
+    thread::spawn(move ||{
+        for line in io::stdin().lock().lines().map_while(Result::ok) {
+            if tx.send(line).is_err(){break}
+        }
+    });
+    rx
+}
+
+struct Runtime {
+    reporter:Reporter,
+    log:File,
+    debug:bool,
+    rcon:Rcon,
+    registration_interval:Duration,
+    status_interval:Duration,
+}
+
+impl Runtime {
+    fn log(&mut self,text:&str){
+        println!("{text}");
+        let _=writeln!(self.log,"{text}");
+    }
+
+    fn event(&mut self,name:&str,message:&str){
+        self.log(message);
+        self.reporter.event(name,message);
+    }
+
+    fn monitor(&mut self,game:&mut Game<'_>,stop:&AtomicBool,session:&network::PlayFab)->Result<()>{
+        let input=console();
+        let mut registered=false;
+        // Ignore short-lived stale lobby data while the game process initializes.
+        let mut next=Instant::now()+Duration::from_secs(15);
+        let mut retry=self.registration_interval;
+        loop {
+            if let Some(status)=game.status()?{
+                anyhow::bail!("game exited before shutdown with {status}");
+            }
+            let command=input.try_recv().ok();
+            let line=command.as_deref().unwrap_or("").trim();
+            if stop.load(Ordering::Relaxed) || line=="shutdown" {
+                return self.shutdown(game)
+            }
+            if !line.is_empty(){
+                match self.rcon.execute(line){
+                    Ok(reply)=>{
+                        println!("{reply}");
+                        self.reporter.event("command","Console command processed");
+                    }
+                    Err(error)=>eprintln!("Console: {error}"),
+                }
+            }
+            if Instant::now()>=next {
+                if registered{
+                    self.poll();
+                    next=Instant::now()+self.status_interval;
+                }else{
+                    match session.registered(){
+                        Ok(true)=>{
+                            registered=true;
+                            self.event("registered","PlayFab registered a new lobby");
+                            self.event("start","Dedicated Server ready");
+                            continue;
+                        }
+                        Ok(false)=>retry=self.registration_interval,
+                        Err(error)=>{
+                            if self.debug{eprintln!("Registration pending: {error}")}
+                            retry=(retry+Duration::from_secs(1)).min(self.registration_interval.max(Duration::from_secs(30)));
+                        }
+                    }
+                    next=Instant::now()+retry;
+                }
+            }
+            thread::sleep(TICK);
+        }
+    }
+
+    fn poll(&mut self){
+        match self.rcon.poll(){
+            Ok(events)=>for (name,message) in events {self.event(name,&message);},
+            Err(error) if self.debug=>eprintln!("RCON poll: {error}"),
+            Err(_)=>{}
+        }
+    }
+
+    fn shutdown(&mut self,game:&mut Game<'_>)->Result<()> {
+        // Reserve time within the 120 second grace period for a pending request,
+        // Wine cleanup and bounded notification delivery.
+        let deadline=Instant::now()+Duration::from_secs(100);
+        let mut sent=false;
+        self.event("shutdown","Requesting graceful shutdown");
+        loop {
+            if let Some(status)=game.status()? {
+                anyhow::ensure!(status.success(),"game shutdown failed with {status}");
+                self.log("Dedicated server stopped");
+                return Ok(());
+            }
+            anyhow::ensure!(Instant::now()<deadline,"graceful shutdown timeout");
+            if !sent {sent=self.rcon.shutdown().is_ok();}
+            thread::sleep(Duration::from_millis(250));
+        }
+    }
 }

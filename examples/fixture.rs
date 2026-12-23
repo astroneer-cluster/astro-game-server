@@ -29,7 +29,8 @@ fn main() -> Result<()> {
 
 fn playfab() -> Result<()> {
     let config = Arc::new(
-        ServerConfig::builder()
+        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()?
             .with_no_client_auth()
             .with_single_cert(
                 vec![CertificateDer::from(fs::read("/fixture/cert.der")?)],
