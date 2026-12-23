@@ -12,12 +12,12 @@ import argparse
 import re
 import subprocess
 from alive_progress.animations.spinners import frame_spinner_factory
-from utils.misc import LAUNCHER_VERSION
-import utils.net as net
+from .misc import LAUNCHER_VERSION
+from . import net
 import json
 from requests.utils import requote_uri
 import urllib.parse as urlparse
-from utils.termutils import ANSI
+from .termutils import ANSI
 
 # Hack to detect wether UTF-8 symbols in the progress bar will cause problems
 def _check_fancy_symbol_support():

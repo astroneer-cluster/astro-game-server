@@ -2,24 +2,23 @@ import dataclasses
 from dataclasses import dataclass, field
 from dataclasses_json import dataclass_json, config, global_config
 import uuid
-from astro.inimulticonfig import INIMultiConfig
+from .inimulticonfig import INIMultiConfig
 from IPy import IP
-from utils import net
+from ..utils import net
 import logging
 from os import path
 import os
-from utils.misc import ExcludeIfNone, read_build_version, CONTROL_CODES_SUPPORTED
-from astro.rcon import PlayerCategory
+from ..utils.misc import ExcludeIfNone, read_build_version, CONTROL_CODES_SUPPORTED
 import re
 from typing import Optional, List
 import json
-from astro.rcon import AstroRCON, PlayerCategory
+from .rcon import AstroRCON, PlayerCategory
 from datetime import datetime
 import subprocess
 import pathvalidate
 import time
-import astro.playfab as playfab
-from utils.interface import EventType, ConsoleParser, ProcessOutputThread, AP_SPINNER
+from . import playfab
+from ..utils.interface import EventType, ConsoleParser, ProcessOutputThread, AP_SPINNER
 import psutil
 from enum import Enum
 import socket
@@ -411,7 +410,6 @@ class AstroDedicatedServer:
         self.ds_config = DedicatedServerConfig.ensure_config(ds_config_path, self.launcher.config.OverwritePublicIP)
         self.engine_config = EngineConfig.ensure_config(engine_config_path, self.launcher.config.DisableEncryption)
         
-        LOGGER.debug(f"Dedicated Server configuration (including overrides):\n{json.dumps(self.ds_config.to_dict(encode_json=True), indent=4)}")
         LOGGER.debug(f"Engine configuration (including overrides):\n{json.dumps(self.engine_config.to_dict(encode_json=True), indent=4)}")
         
         # Hint about client configuration if encryption is disabled on the server
