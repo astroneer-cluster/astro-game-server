@@ -2,6 +2,8 @@
 
 The repository builds the game runtime for Linux amd64 and arm64 from the local launcher source and a pinned Wine 10.19 base. It publishes both verified platforms to one GHCR image for each release tag. The image contains the launcher, Wine and a pinned DepotDownloader. Operators download their dedicated server build from Steam and supply the world and settings at runtime.
 
+The [Python launcher contract](python-launcher.md) covers the wheel, source entry points, and prepared build validation.
+
 ## Compose and K3s
 
 - Retain the `/astrotux` working directory, `./venv`, `/opt/wine/bin/wine`, `/usr/local/bin/box64` on arm64, and the `python3 AstroTuxLauncher.py start` command. The launcher implementation lives under `src/astro_game_server/`.

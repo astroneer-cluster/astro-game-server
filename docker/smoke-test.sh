@@ -6,9 +6,10 @@ docker run --rm --network none \
     --mount "type=bind,src=$PWD/tests,dst=/tests,readonly" \
     --entrypoint /bin/bash "$image" -ec '
         source ./venv/bin/activate
+        export PYTHONPATH=/astrotux/src
         python3 -m unittest discover -s /tests -v
         python3 AstroTuxLauncher.py genconfig -c /tmp/launcher.toml
-        PYTHONPATH=src python3 -m astro_game_server --help
+        python3 -m astro_game_server --help
         ./libs/depotdownloader -V
         if [[ $(uname -m) == aarch64 ]]; then
             /usr/local/bin/box64 /opt/wine/bin/wine --version

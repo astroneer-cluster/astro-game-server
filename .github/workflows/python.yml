@@ -1,0 +1,56 @@
+name: Python launcher
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            python: '3.9'
+          - runner: ubuntu-24.04
+            python: '3.13'
+          - runner: windows-2025
+            python: '3.13'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Verify the legacy script directly from source
+        run: |
+          python -m pip install -r requirements.txt
+          python -I AstroTuxLauncher.py --help
+      - name: Verify the legacy standalone build
+        if: matrix.runner == 'ubuntu-24.04' && matrix.python == '3.13'
+        run: |
+          python -m pip install pyinstaller
+          python buildExec.py
+          dist/AstroTuxLauncher --help
+      - name: Build and install the wheel
+        shell: bash
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python -m pip install dist/astro_game_server-*.whl
+          python -m pip check
+      - name: Verify the launcher
+        shell: bash
+        run: |
+          python -m unittest discover -s tests -v
+          cd dist
+          python -I -m astro_game_server --help
+          astro-game-server genconfig -c launcher.toml
+          test -s launcher.toml

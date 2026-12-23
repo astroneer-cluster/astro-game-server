@@ -39,19 +39,23 @@ The Dockerfile pins the Wine base and DepotDownloader archives. `requirements.lo
 
 ## Launcher development
 
-Launcher source lives in `src/astro_game_server/`. The root `AstroTuxLauncher.py` script is the entry point used by the orchestrator and K3s. To check the launcher from a Linux checkout with Python 3.13:
+Launcher source lives in `src/astro_game_server/`. The installed command is `astro-game-server`. The root `AstroTuxLauncher.py` script is the entry point used by the orchestrator and K3s. To check the launcher from a Linux checkout with Python 3.13:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --require-hashes -r requirements.lock
+python -m pip install --no-deps -e .
 python -m unittest discover -s tests -v
+astro-game-server --help
 python AstroTuxLauncher.py --help
 ```
 
 ## License
 
 This repository retains the upstream launcher's [GNU GPL version 3](LICENSE). The image carries the license and points to the source revision used for the build.
+
+The launcher builds on [ricky-davis/AstroLauncher](https://github.com/ricky-davis/AstroLauncher). Thanks to Spyci and Konsti for helping clarify dedicated server behavior.
 
 ## Upstream
 

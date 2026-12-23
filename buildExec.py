@@ -16,6 +16,7 @@ PyInstaller.__main__.run([
     '--name=%s' % "AstroTuxLauncher",
     '--onefile',
     '--noupx',
+    '--paths', 'src',
     '--collect-all', 'grapheme',
     '--collect-all', 'about-time',
     'AstroTuxLauncher.py'

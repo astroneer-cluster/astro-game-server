@@ -158,3 +158,4 @@ AstroneerServer/
 libs/
 *.ipynb
 *.toml
+!/pyproject.toml

@@ -1,187 +1,33 @@
-#!/usr/bin/python3
+"""Run and monitor the dedicated server process through Wine."""
 
-import os
-from os import path
-import argparse
-import json
-import sys
-
-# see https://stackoverflow.com/a/79631808
-if sys.version_info >= (3, 11):
-    import tomllib as tomli
-else:
-    import tomli
-
-import tomli_w
 import dataclasses
-from dataclasses import dataclass, field
-from dataclasses_json import dataclass_json, config
-from typing import Optional, List
-from .utils.misc import ExcludeIfNone, read_build_version, LAUNCHER_VERSION, CONTROL_CODES_SUPPORTED
-from .utils.termutils import set_window_title
-from enum import Enum
-from pansi import ansi
-from .utils import interface, net, steam
+import json
 import logging
-from queue import Queue
+import os
 import shutil
-from .utils.net import get_request
+import subprocess
+import sys
+import time
+from os import path
+from queue import Queue
+from stat import S_ISREG
+
 from packaging import version
+
 from .astro import playfab
 from .astro.dedicatedserver import AstroDedicatedServer, ServerStatus
-import signal
-import subprocess
-import time
-import traceback
+from .config import LauncherConfig, NotificationMethod
+from .utils import interface, net, steam
+from .utils.misc import read_build_version
+from .utils.net import get_request
 
 
-"""
-Code based on https://github.com/ricky-davis/AstroLauncher
-"""
-
+# Code based on https://github.com/ricky-davis/AstroLauncher
 LOGGER = logging.getLogger("Launcher")
-
-BANNER_LOGO = f"""{ansi.weight.bold}
-    {ansi.BLUE}___         __           {ansi.YELLOW}______
-   {ansi.BLUE}/   |  _____/ /__________{ansi.YELLOW}/_  __/_  ___  __
-  {ansi.BLUE}/ /| | / ___/ __/ ___/ __ \\{ansi.YELLOW}/ / / / / / |/_/
- {ansi.BLUE}/ ___ |(__  ) /_/ /  / /_/ {ansi.YELLOW}/ / / /_/ />  <
-{ansi.BLUE}/_/  |_/____/\\__/_/   \\____{ansi.YELLOW}/_/  \\__,_/_/|_|  {ansi.reset}
-"""
-BANNER_SUBTITLE = "L a u n c h e r".center(45)
-
-BANNER_TEXT="Unofficial Astroneer Dedicated Server Launcher for Linux"
-
-
-#
-#   Constants
-#
-
-NAME = "AstroTuxLauncher"
-
-HELP_COMMAND = f"""What {NAME} should do
-
-    - install: Installs the Astroneer Dedicated Server using DepotDownloader
-    - start: Starts the installed dedicated server
-    - update: Updates the Astroneer Dedicated Server using DepotDownloader
-"""
-
 DEPOTDL_PATH = "libs/depotdownloader"
 DS_EXECUTABLE = "AstroServer.exe"
-
 ASTRO_SERVER_STATS_URL = "https://astroservercheck.joejoetv.de/api/stats"
 
-class LauncherCommand(Enum):
-    """ Represents the command passed to the launcher """
-
-    START = "start"
-    INSTALL = "install"
-    UPDATE = "update"
-    GENCONFIG = "genconfig"
-
-
-
-#
-#   Configuration classes
-#
-
-class NotificationMethod(Enum):
-    """ Represents, which notification method should be used """
-
-    NONE = ""
-    NTFY = "ntfy"
-    DISCORD = "discord"
-
-@dataclass
-class DiscordConfig:
-    webhookURL: str = None
-
-@dataclass
-class NTFYConfig:
-    topic: str = None
-    serverURL: str = "https://ntfy.sh"
-
-@dataclass
-class NotificationConfig:
-    method: NotificationMethod = NotificationMethod.NONE
-    name: str = "Astroneer Dedicated Server"
-    EventWhitelist: List[interface.EventType] = field(default_factory=lambda: [e for e in interface.EventType])
-
-    discord: Optional[DiscordConfig] = field(metadata=config(exclude=ExcludeIfNone), default=None)
-    ntfy: Optional[NTFYConfig] = field(metadata=config(exclude=ExcludeIfNone), default=None)
-
-@dataclass
-class StatusConfig:
-    SendStatus: bool = False    # Wether to send status updates
-    Interval: int = 120         # Interval in which to send status updates
-    EndpointURL: str = ""       # URL to send status updates as GET requests to
-
-@dataclass_json
-@dataclass
-class LauncherConfig:
-    AutoUpdateServer: bool = True   # Wether to automatically install/update the Astroneer DS at start if update is available
-
-    CheckNetwork: bool = True       # Wether to perform a network check before starting the Astroneer DS
-    OverwritePublicIP: bool = False # Wether to overwrite the PublicIP DS config option with the fetched public IP
-
-    # Settings related to notifications
-    notifications: NotificationConfig = field(default_factory=NotificationConfig)    # Configuration for notifications
-
-    # Settings related to sending status updates
-    status: StatusConfig = field(default_factory=StatusConfig)
-
-    LogDebugMessages: bool = False  # Wether the the console and log file should include log messages with level logging.DEBUG
-
-    AstroServerPath: str = "AstroneerServer"    # The path, where the Astroneer DS installation should reside
-    OverrideWinePath: str = ""                  # Path to wine executable, only used, if set
-    WinePrefixPath: str = "winepfx"             # The path, where the Wine prefix should be stored
-    WineBootTimeout: int = 30                   # The time (in seconds) that Wine will wait when running *Wineboot* before it times out
-    LogPath: str = "logs"                       # The path where logs should be saved
-
-    PlayfabAPIInterval: int = 2                 # Time to wait between Playfab API requests
-    ServerStatusInterval: float = 3             # Time to wait between Server Status checks
-
-    DisableEncryption: bool = False             # Wether to disable encryption for the Astroneer DS. CURRENTLY REQUIRED TO BE "True" FOR HOSTING ON LINUX
-
-    WrapperPath: str = ""                       # Optional wrapper to run Wine with (e.g. box64)
-
-    @staticmethod
-    def ensure_toml_config(config_path):
-        """
-            Reads the launcher configuration and fist creates the config file if not present, populated with the default values
-        """
-
-        config = None
-
-        if path.exists(config_path):
-            # If config file exists, read it into a config object
-            if not path.isfile(config_path):
-                raise ValueError("Specified config path doesn't point to a file!")
-
-            with open(config_path, "rb") as tf:
-                toml_dict = tomli.load(tf)
-
-            # If no "launcher" section is present in the file, create it as empty
-            if not ("launcher" in toml_dict.keys()):
-                toml_dict = {"launcher": {}}
-
-            config = LauncherConfig.from_dict(toml_dict["launcher"])
-
-        else:
-            # If config file is not present, create directories and default config
-            if not path.exists(path.dirname(config_path)):
-                os.makedirs(path.dirname(config_path))
-
-            config = LauncherConfig()
-
-        # Write config back to file to add missing entried and remove superflous ones
-        # In the case of the file not existing prior, it will be created
-        config_dict = {"launcher": config.to_dict(encode_json=True)}
-
-        with open(config_path, "wb") as tf:
-            tomli_w.dump(config_dict, tf)
-
-        return config
 
 class AstroTuxLauncher():
 
@@ -286,11 +132,13 @@ class AstroTuxLauncher():
                 LOGGER.warning("ntfy topic is not set in config, not sending ntfy notifications")
 
     def check_ds_executable(self):
-        """ Checks is Astroneer DS executable exists and is a file """
-
-        execpath = os.path.join(self.config.AstroServerPath, DS_EXECUTABLE)
-
-        return os.path.exists(execpath) and os.path.isfile(execpath)
+        """Check that the dedicated server executable is a nonempty file."""
+        executable = path.join(self.config.AstroServerPath, DS_EXECUTABLE)
+        try:
+            info = os.stat(executable)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        return S_ISREG(info.st_mode) and info.st_size > 0
 
     def on_input(self, input_string):
         """ Callback method to handle console input """
@@ -456,10 +304,20 @@ class AstroTuxLauncher():
                 else:
                     LOGGER.info("Automatically installing Astroneer Dedicated Server...")
 
-            self.update_server()
+            try:
+                self.update_server()
+            except (OSError, RuntimeError) as error:
+                if (
+                    force_update
+                    or not installed
+                    or not read_build_version(self.config.AstroServerPath)
+                    or not self.check_ds_executable()
+                ):
+                    raise
+                LOGGER.warning("Automatic update failed. Using the existing server build: %s", error)
         else:
             if force_update:
-                LOGGER.info("Noting to do")
+                LOGGER.info("Nothing to do")
             else:
                 LOGGER.info("No update available, the Astroneer Dedicated Server is on the newest version")
 
@@ -561,87 +419,3 @@ class AstroTuxLauncher():
             time.sleep(0.1)
 
             sys.exit(1)
-
-def main():
-    # Exit directly, if python version below 3.9 is discovered
-    if (sys.version_info.major < 3) or ((sys.version_info.major == 3) and (sys.version_info.minor < 9)):
-        print()
-        print("ERROR:   AstroTuxLauncher needs at least Python 3.9 to run properly!")
-        print(f"        You are currently running version {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}.")
-        print()
-        sys.exit(1)
-
-    # Parse command line arguments
-    parser = argparse.ArgumentParser()
-    parser.add_argument("command", type=LauncherCommand, action=interface.EnumStoreAction, help=HELP_COMMAND)
-    parser.add_argument("-c", "--config_path", help="The location of the configuration file (default: %(default)s)", type=str, dest="config_path", default="launcher.toml")
-    parser.add_argument("-p", "--astro_path", help="The path of the Astroneer Dedicated Server installation (default: %(default)s)", dest="astro_path", default=None)
-    parser.add_argument("-d", "--depotdl_exec", help="The path to anm existing depotdownloader executable (default: %(default)s)", dest="depotdl_exec", default=None)
-    parser.add_argument("-l", "--log_debug", help="Also log debug messages (Overrules config option)", action='store_true', dest="log_debug", default=False)
-
-    args = parser.parse_args()
-
-
-    # Set terminal window title
-    if CONTROL_CODES_SUPPORTED is None:
-        set_window_title(f"{NAME} - Unofficial Astroneer Dedicated Server Launcher for Linux")
-
-    # Print Banner
-    print(BANNER_LOGO, end="")
-    print(BANNER_SUBTITLE)
-    print("")
-    print(BANNER_TEXT)
-    print(f"v{LAUNCHER_VERSION}")
-    print("Fork by birdhimself: https://github.com/birdhimself/AstroTuxLauncher")
-    print("")
-
-    if args.command == LauncherCommand.GENCONFIG:
-        print("Generating config and exiting...")
-        LauncherConfig.ensure_toml_config(path.abspath(args.config_path))
-        sys.exit(0)
-
-    try:
-        launcher = AstroTuxLauncher(args.config_path, args.astro_path, args.depotdl_exec, force_debug_log=args.log_debug)
-    except KeyboardInterrupt:
-        print("Quitting... (requested by user)")
-        sys.exit(0)
-    except Exception as e:
-        print(f"Error while initializing launcher on line {sys.exc_info()[-1].tb_lineno}: {type(e).__name__}: {e}")
-        print(traceback.format_exc())
-        print("Quitting...")
-        sys.exit(1)
-
-    signal.signal(signal.SIGINT, launcher.user_exit)
-
-    if CONTROL_CODES_SUPPORTED == False:
-        LOGGER.debug("ANSI escape codes except color codes are disabled")
-
-    LOGGER.debug(f"CLI Command: {args.command.value}")
-
-    if args.command == LauncherCommand.INSTALL:
-        LOGGER.info("Installing Astroneer Dedicated Server...")
-        try:
-            launcher.update_server()
-        except Exception as e:
-            LOGGER.critical(f"Error while installing server on line {sys.exc_info()[-1].tb_lineno}: {type(e).__name__}: {e}")
-            LOGGER.error(traceback.format_exc())
-            sys.exit(1)
-    elif args.command == LauncherCommand.UPDATE:
-        LOGGER.info("Checking for available updates to the Astroneer Dedicated Server...")
-
-        try:
-            launcher.check_server_update(force_update=True)
-        except Exception as e:
-            LOGGER.critical(f"Error while updating server on line {sys.exc_info()[-1].tb_lineno}: {type(e).__name__}: {e}")
-            LOGGER.error(traceback.format_exc())
-            sys.exit(1)
-    elif args.command == LauncherCommand.START:
-        try:
-            launcher.start_server()
-        except Exception as e:
-            if launcher.dedicatedserver:
-                launcher.dedicatedserver.kill()
-
-            raise
-
-    LOGGER.info("Goodbye!")
