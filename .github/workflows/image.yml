@@ -1,0 +1,77 @@
+name: Game runtime image
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/astroneer-cluster/astro-game-server
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-24.04
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release tag
+        if: github.ref_type == 'tag'
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Build
+        env:
+          ARCH: ${{ matrix.architecture }}
+        run: |
+          docker build --platform "linux/$ARCH" \
+            --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
+            --tag astro-game-server:ci .
+      - name: Verify launcher and Wine
+        run: bash docker/smoke-test.sh astro-game-server:ci
+      - name: Upload verified architecture
+        if: github.ref_type == 'tag' && github.repository == 'astroneer-cluster/astro-game-server'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCH: ${{ matrix.architecture }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          candidate="$IMAGE:build-$GITHUB_RUN_ID-$ARCH"
+          docker tag astro-game-server:ci "$candidate"
+          docker push "$candidate"
+
+  publish:
+    if: github.ref_type == 'tag' && github.repository == 'astroneer-cluster/astro-game-server'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: Publish and inspect the multi-platform tag
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          candidate="$IMAGE:build-$GITHUB_RUN_ID"
+          docker buildx imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" \
+            "$candidate-amd64" "$candidate-arm64"
+          docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" | tee "$GITHUB_STEP_SUMMARY"

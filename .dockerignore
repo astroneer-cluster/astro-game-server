@@ -1,0 +1,9 @@
+**
+!AstroTuxLauncher.py
+!LICENSE
+!requirements.lock
+!docker/
+!docker/entrypoint.sh
+!src/
+!src/**
+**/__pycache__
