@@ -16,7 +16,7 @@ import tomli_w
 import dataclasses
 from dataclasses import dataclass, field
 from dataclasses_json import dataclass_json, config
-from typing import Optional, Lis
+from typing import Optional, List
 from .utils.misc import ExcludeIfNone, read_build_version, LAUNCHER_VERSION, CONTROL_CODES_SUPPORTED
 from .utils.termutils import set_window_title
 from enum import Enum
@@ -25,7 +25,7 @@ from .utils import interface, net, steam
 import logging
 from queue import Queue
 import shutil
-from .utils.net import get_reques
+from .utils.net import get_request
 from packaging import version
 from .astro import playfab
 from .astro.dedicatedserver import AstroDedicatedServer, ServerStatus
@@ -133,9 +133,9 @@ class LauncherConfig:
     LogDebugMessages: bool = False  # Wether the the console and log file should include log messages with level logging.DEBUG
 
     AstroServerPath: str = "AstroneerServer"    # The path, where the Astroneer DS installation should reside
-    OverrideWinePath: str = ""                  # Path to wine executable, only used, if se
+    OverrideWinePath: str = ""                  # Path to wine executable, only used, if set
     WinePrefixPath: str = "winepfx"             # The path, where the Wine prefix should be stored
-    WineBootTimeout: int = 30                   # The time (in seconds) that Wine will wait when running *Wineboot* before it times ou
+    WineBootTimeout: int = 30                   # The time (in seconds) that Wine will wait when running *Wineboot* before it times out
     LogPath: str = "logs"                       # The path where logs should be saved
 
     PlayfabAPIInterval: int = 2                 # Time to wait between Playfab API requests
@@ -154,7 +154,7 @@ class LauncherConfig:
         config = None
 
         if path.exists(config_path):
-            # If config file exists, read it into a config objec
+            # If config file exists, read it into a config object
             if not path.isfile(config_path):
                 raise ValueError("Specified config path doesn't point to a file!")
 
@@ -239,7 +239,7 @@ class AstroTuxLauncher():
 
         self.depotdl_path = None
 
-        # If argument is given, file has to exis
+        # If argument is given, file has to exist
         if depotdl_exec:
             # If {depotdl_exec} is a command, get full path
             wpath = shutil.which(depotdl_exec)
@@ -263,10 +263,10 @@ class AstroTuxLauncher():
         self.console_parser = interface.ConsoleParser()
         self.cmd_queue = Queue()
 
-        # Initialize Input Thread to handle console input later. Don't start thread just ye
+        # Initialize Input Thread to handle console input later. Don't start thread just yet
         self.input_thread = interface.KeyboardThread(self.on_input, True)
 
-        # Initialize thread for sending status updates to endpoin
+        # Initialize thread for sending status updates to endpoint
         self.status_thread = interface.StatusUpdaterThread(self.config.status.EndpointURL, timeout=self.config.status.Interval, status=False)
 
         # Initialize notification objects
@@ -295,7 +295,7 @@ class AstroTuxLauncher():
     def on_input(self, input_string):
         """ Callback method to handle console input """
 
-        # Parse console inpu
+        # Parse console input
         success, result = self.console_parser.parse_input(input_string)
 
         if success:
@@ -316,7 +316,7 @@ class AstroTuxLauncher():
         """
 
         LOGGER.debug("Ensuring WINE prefix is setup...")
-        timeout = self.config.WineBootTimeou
+        timeout = self.config.WineBootTimeout
         cmd = [self.wineexec, "wineboot"]
 
         if self.config.WrapperPath:
@@ -393,10 +393,10 @@ class AstroTuxLauncher():
     def update_server(self):
         """
             Installs/Updates the Astroneer Dedicated Server.
-            Also ensures that DepotDownloader is presen
+            Also ensures that DepotDownloader is present
         """
 
-        # If DepotDownloader executable doesn't exists yet, download i
+        # If DepotDownloader executable doesn't exists yet, download it
         if not path.exists(self.depotdl_path):
             LOGGER.info("DepotDownloader not found, downloading...")
             steam.dl_depotdownloader(path.dirname(self.depotdl_path), path.basename(self.depotdl_path))
@@ -436,7 +436,7 @@ class AstroTuxLauncher():
             do_update = True
             installed = False
         else:
-            # Get current server version from Spycibot endpoin
+            # Get current server version from Spycibot endpoint
             try:
                 data = json.load(get_request(ASTRO_SERVER_STATS_URL))
                 newversion = data["stats"]["latestVersion"]
@@ -465,7 +465,7 @@ class AstroTuxLauncher():
 
     def start_server(self):
         """
-            Starts the Astroneer Dedicated Server after setting up environmen
+            Starts the Astroneer Dedicated Server after setting up environment
         """
 
         # Check for and install DS update if wanted
@@ -550,7 +550,7 @@ class AstroTuxLauncher():
             else:
                 LOGGER.info("Quitting...")
 
-            # Kill server if it's running or no
+            # Kill server if it's running or not
             if self.dedicatedserver:
                 self.dedicatedserver.kill()
 
