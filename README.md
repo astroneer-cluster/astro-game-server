@@ -1,36 +1,59 @@
 # Astro Game Server
 
-Astro Game Server runs the Windows ASTRONEER dedicated server on Linux through Wine. It is the game runtime launcher for [Astroneer Cluster](https://github.com/astroneer-cluster/orchestrator).
+The Astroneer Cluster game server image runs the ASTRONEER Windows dedicated server on Linux with Wine and AstroTuxLauncher. It supports `linux/amd64` and `linux/arm64`. The game image contains the launcher and runtime tools. Operators supply the Steam server build, settings, and world data.
 
-For a managed Compose or K3s server, use the [cluster setup guide](https://github.com/astroneer-cluster/astroneeer-cluster/blob/main/docs/dedicated-server.md). Compose can reuse a prepared Steam build with a separate writable world directory per server. The checker reports readiness and the router controls lifecycle in K3s.
+## Run with Astroneer Cluster
 
-## Install the Python launcher
+Install Docker Engine, the Compose plugin, and Python 3. Use the [orchestrator checkout](https://github.com/astroneer-cluster/orchestrator) and follow the [dedicated server setup guide](https://github.com/astroneer-cluster/astroneeer-cluster/blob/main/docs/dedicated-server.md) to prepare Steam App `728470`. Choose a published version from the [container package](https://github.com/orgs/astroneer-cluster/packages/container/package/astro-game-server).
 
-On a Linux host with Python 3.9 or later and Wine, install the launcher from this checkout:
+From the orchestrator checkout on the Linux host:
+
+```bash
+astro_home="$HOME/.astroneer"
+game_image="ghcr.io/astroneer-cluster/astro-game-server:<published-version-tag>"
+build_dir="$astro_home/installs/dedicated-server/<installed-game-version>"
+
+docker pull "$game_image"
+docker build -t astro-checker:local astro-checker
+python3 servers/install.py factory --home "$astro_home" \
+  --install-dir "$build_dir" --port 8777 --game-image "$game_image"
+
+cd "$astro_home/servers/factory"
+docker compose --project-name factory -f compose.yml -f compose.checker.yml up -d
+```
+
+Replace the placeholders with the image release tag and installed Steam build version. For an installed server use an image digest to select the exact image. The installer mounts the selected build read-only and writes settings and worlds to the server's private `saved/` directory. Compose starts the launcher with game updates disabled. The checker observes the UDP binding, RCON response, and loaded world. Confirm external entry using a Steam client. [Compose and world storage guide](https://github.com/astroneer-cluster/astroneeer-cluster/blob/main/docs/dedicated-server.md#create-and-start-a-project)
+
+K3s image changes are reviewed with the cluster's game template, storage, and graceful shutdown configuration. Use an approved deployment profile and keep the world on its per-server PVC. [K3s deployment guide](https://github.com/astroneer-cluster/astroneeer-cluster/blob/main/deploy/k3s/README.md)
+
+## Build and release
+
+```bash
+docker build --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" -t astro-game-server:local .
+bash docker/smoke-test.sh astro-game-server:local
+```
+
+The [image workflow](.github/workflows/image.yml) builds and checks each architecture on its native runner. A version tag such as `v0.1.0` on a commit in `main` publishes the checked builds under one GHCR tag. After the first release, set the package visibility to **Public** in GitHub and verify the version can be pulled without signing in. [GitHub Container Registry guide](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)
+
+The Dockerfile pins the Wine base and DepotDownloader archives. `requirements.lock` pins the Python dependencies and their hashes. The runtime contract and deployment acceptance checks are in the [SPEC](docs/SPEC.md).
+
+## Launcher development
+
+Launcher source lives in `src/astro_game_server/`. The installed command is `astro-game-server`. The root `AstroTuxLauncher.py` script is the entry point used by the orchestrator and K3s. To check the launcher from a Linux checkout with Python 3.13:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install .
-astro-game-server --help
-```
-
-Run the launcher from a writable directory that will contain `launcher.toml`, the Wine prefix, and other runtime files. The `genconfig` command fills in launcher defaults. The `install` command explicitly downloads the dedicated server from Steam. Set `AutoUpdateServer = false` in the `[launcher]` section to start a prepared server build without checking for updates. Setup and backups are described in the [dedicated server guide](https://github.com/astroneer-cluster/astroneeer-cluster/blob/main/docs/dedicated-server.md).
-
-The installed CLI also supports `python -m astro_game_server`. Existing Compose and K3s setups can use the legacy entry point `python3 AstroTuxLauncher.py start` from the checkout after installing `requirements.txt`.
-
-## Develop the launcher
-
-```bash
-python -m pip install -e .
+python -m pip install --require-hashes -r requirements.lock
+python -m pip install --no-deps -e .
 python -m unittest discover -s tests -v
+astro-game-server --help
+python AstroTuxLauncher.py --help
 ```
-
-CLI dispatch, TOML configuration, and Wine lifecycle code live in `src/astro_game_server/`. The [Python launcher contract](docs/python-launcher.md) describes the entry points and verification.
 
 ## License
 
-The launcher retains the upstream [GNU General Public License version 3](LICENSE).
+This repository retains the upstream launcher's [GNU GPL version 3](LICENSE). The image carries the license and points to the source revision used for the build.
 
 The launcher builds on [ricky-davis/AstroLauncher](https://github.com/ricky-davis/AstroLauncher). Thanks to Spyci and Konsti for helping clarify dedicated server behavior.
 
