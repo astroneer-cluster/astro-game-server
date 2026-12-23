@@ -10,6 +10,7 @@ import sys
 import time
 from os import path
 from queue import Queue
+from stat import S_ISREG
 
 from packaging import version
 
@@ -131,11 +132,13 @@ class AstroTuxLauncher():
                 LOGGER.warning("ntfy topic is not set in config, not sending ntfy notifications")
 
     def check_ds_executable(self):
-        """ Checks is Astroneer DS executable exists and is a file """
-
-        execpath = os.path.join(self.config.AstroServerPath, DS_EXECUTABLE)
-
-        return os.path.exists(execpath) and os.path.isfile(execpath)
+        """Check that the dedicated server executable is a nonempty file."""
+        executable = path.join(self.config.AstroServerPath, DS_EXECUTABLE)
+        try:
+            info = os.stat(executable)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        return S_ISREG(info.st_mode) and info.st_size > 0
 
     def on_input(self, input_string):
         """ Callback method to handle console input """

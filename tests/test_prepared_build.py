@@ -54,6 +54,18 @@ class PreparedBuildTest(unittest.TestCase):
 
         request.assert_not_called()
 
+    def test_empty_executable_is_rejected_before_network_lookup(self):
+        (self.build / "AstroServer.exe").touch()
+        (self.build / "build.version").write_text("1.47.12.0-DS-SHP\n")
+
+        with (
+            patch.object(launcher, "get_request") as request,
+            self.assertRaisesRegex(RuntimeError, "AstroServer.exe"),
+        ):
+            self.launcher.check_server_update()
+
+        request.assert_not_called()
+
     def test_explicit_update_can_install_missing_build(self):
         self.launcher.check_server_update(force_update=True)
 
