@@ -62,6 +62,7 @@ impl Default for Config {
 
 impl Config {
     pub fn load(path: &Path, managed: bool, generate: bool) -> Result<Self> {
+        let mut original=None;
         let cfg = match fs::read_to_string(path) {
             Ok(text) => {
                 // TOML diagnostics can include complete input lines (including secrets).
@@ -73,6 +74,7 @@ impl Config {
                 if managed && let Some(table) = launcher.as_table_mut() {
                     table.entry("AutoUpdateServer").or_insert(false.into());
                 }
+                original=Some(text);
                 doc.try_into::<FileConfig>()
                     .map_err(|_| anyhow::anyhow!("invalid launcher settings"))?
                     .launcher
@@ -85,16 +87,6 @@ impl Config {
                         ..Default::default()
                     },
                 };
-                if generate {
-                    let parent = path
-                        .parent()
-                        .filter(|p| !p.as_os_str().is_empty())
-                        .unwrap_or(Path::new("."));
-                    fs::create_dir_all(parent)?;
-                    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-                    tmp.write_all(toml::to_string_pretty(&doc)?.as_bytes())?;
-                    tmp.persist_noclobber(path)?;
-                }
                 doc.launcher
             }
             Err(e) => return Err(e).context("read configuration"),
@@ -116,6 +108,47 @@ impl Config {
                 && !cfg.wine_prefix_path.as_os_str().is_empty(),
             "empty game or Wine path"
         );
+        if generate { write_config(path,original.as_deref(),&cfg)?; }
         Ok(cfg)
+    }
+}
+
+fn write_config(path:&Path, original:Option<&str>,cfg:&Config)->Result<()> {
+    use toml_edit::DocumentMut;
+    // Serialize the nested tables under [launcher], including notifications and status.
+    #[derive(Serialize)]
+    struct Document<'a>{launcher:&'a Config}
+    let defaults=toml::to_string_pretty(&Document {launcher:cfg})?;
+    let output=if let Some(text)=original{
+        let mut existing=text.parse::<DocumentMut>().map_err(|_|anyhow::anyhow!("invalid TOML"))?;
+        let generated=defaults.parse::<DocumentMut>().map_err(|_|anyhow::anyhow!("invalid generated TOML"))?;
+        fill_missing(existing.as_table_mut(),generated.as_table());
+        let updated=existing.to_string();
+        if updated==text{return Ok(())}
+        updated
+    }else{defaults};
+    let parent=path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut tmp=tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(output.as_bytes())?;
+    if original.is_some(){
+        ensure!(!path.is_symlink(),"cannot replace a configuration symlink");
+        tmp.as_file().set_permissions(fs::metadata(path)?.permissions())?;
+        tmp.persist(path)?;
+    }else{
+        tmp.persist_noclobber(path)?;
+    }
+    Ok(())
+}
+
+fn fill_missing(target:&mut dyn toml_edit::TableLike,defaults:&dyn toml_edit::TableLike){
+    for (key,value) in defaults.iter(){
+        if let Some(current)=target.get_mut(key){
+            if let (Some(child),Some(template))=(current.as_table_like_mut(),value.as_table_like()){
+                fill_missing(child,template);
+            }
+        }else {
+            target.insert(key,value.clone());
+        }
     }
 }

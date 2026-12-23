@@ -267,6 +267,8 @@ impl Ini {
             !password.chars().any(char::is_control),
             "invalid ConsolePassword"
         );
+        ensure!(password.is_ascii() || self.original.starts_with(&[0xff,0xfe]) || self.original.starts_with(&[0xfe,0xff]) || std::str::from_utf8(&self.original).is_ok(),
+            "non-ASCII legacy RCON credentials require UTF-8 or BOM-marked UTF-16 settings");
         self.patch(SERVER, "ConsolePassword", &password, true);
         Ok(password)
     }
@@ -353,9 +355,15 @@ fn decode(bytes: &[u8]) -> Result<String> {
     let endian = match bytes {
         [0xff, 0xfe, ..] => u16::from_le_bytes,
         [0xfe, 0xff, ..] => u16::from_be_bytes,
+        [0xef,0xbb,0xbf,..]=>return Ok(std::str::from_utf8(&bytes[3..])?.to_owned()),
         _ => {
-            let body = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-            return Ok(std::str::from_utf8(body)?.to_owned());
+            if let Ok(text)=std::str::from_utf8(bytes){return Ok(text.to_owned())}
+            // Windows code pages share the ASCII section/key syntax. Map the
+            // other bytes one-to-one, so editing endpoints never guesses an
+            // operator's code page or transcodes player names.
+            let opaque:String=bytes.iter().copied().map(char::from).collect();
+            ensure!(!bytes.contains(&0) && opaque.lines().any(|line|header(line).is_some()),"invalid legacy INI");
+            return Ok(opaque)
         }
     };
     let (pairs, tail) = bytes[2..].as_chunks::<2>();
@@ -369,6 +377,11 @@ fn encode(original: &[u8], text: &str) -> Vec<u8> {
         [0xff, 0xfe, ..] => u16::to_le_bytes,
         [0xfe, 0xff, ..] => u16::to_be_bytes,
         [0xef, 0xbb, 0xbf, ..] => return [&original[..3], text.as_bytes()].concat(),
+        _ if std::str::from_utf8(original).is_err() => {
+            // All replacement values are ASCII. Existing legacy bytes are
+            // represented as the corresponding U+0000..U+00FF characters.
+            return text.chars().map(|c| c as u8).collect();
+        }
         _ => return text.as_bytes().to_owned(),
     };
     let mut bytes = original[..2].to_owned();

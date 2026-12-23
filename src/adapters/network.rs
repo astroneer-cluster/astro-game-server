@@ -2,6 +2,7 @@ use std::{
     collections::BTreeSet,
     io,
     net::{Ipv4Addr, TcpStream, UdpSocket},
+    sync::atomic::{AtomicBool,Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -108,16 +109,16 @@ pub struct PlayFab {
 }
 
 impl PlayFab {
-    pub fn prepare(guid: &str, ip: Ipv4Addr, port: u16) -> Result<Self> {
-        Self::prepare_at(PLAYFAB, guid, ip, port)
+    pub fn prepare(guid: &str, ip: Ipv4Addr, port: u16, stop:&AtomicBool) -> Result<Self> {
+        Self::prepare_at(PLAYFAB, guid, ip, port,stop)
     }
 
-    fn prepare_at(base: &str, guid: &str, ip: Ipv4Addr, port: u16) -> Result<Self> {
+    fn prepare_at(base: &str, guid: &str, ip: Ipv4Addr, port: u16,stop:&AtomicBool) -> Result<Self> {
         let client = http_client()?;
         let health =
             get_json(&client, &format!("{base}/healthstatus")).context("check PlayFab health")?;
         ensure!(health["Healthy"] == true, "PlayFab is unhealthy");
-        let ticket = login(&client, base, guid).context("PlayFab login")?;
+        let ticket = login(&client, base, guid,stop).context("PlayFab login")?;
         let mut session = Self {
             client,
             base: base.to_owned(),
@@ -214,18 +215,32 @@ fn send(request: reqwest::blocking::RequestBuilder) -> Result<(StatusCode, Value
     ))
 }
 
-fn login(client: &Client, base: &str, guid: &str) -> Result<HeaderValue> {
+fn login(client: &Client, base: &str, guid: &str,stop:&AtomicBool) -> Result<HeaderValue> {
     ensure!(!guid.trim().is_empty(), "missing server GUID");
     let attempt = |create: bool| {
         let body = json!({"CreateAccount":create, "CustomId":guid, "TitleId":"5EA1"});
         send(playfab_request(client, base, "LoginWithCustomID", &body))
     };
-    let (mut status, mut response) = attempt(false)?;
+    let retry=|create:bool| -> Result<(StatusCode,Value)> {
+        for index in 0..5 {
+            ensure!(!stop.load(Ordering::Relaxed),"login cancelled");
+            let result=attempt(create);
+            if index==4 || result.as_ref().is_ok_and(|(status,_)|!status.is_server_error() && *status!=StatusCode::TOO_MANY_REQUESTS) {
+                return result
+            }
+            for _ in 0..(10<<index) {
+                ensure!(!stop.load(Ordering::Relaxed),"login cancelled");
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+        unreachable!()
+    };
+    let (mut status, mut response) = retry(false)?;
     if (status == StatusCode::BAD_REQUEST || status.is_success())
         && response["code"] == 400
         && response["error"] == "AccountNotFound"
     {
-        (status, response) = attempt(true)?;
+        (status, response) = retry(true)?;
     }
     ensure!(
         status.is_success() && response["status"] == "OK",
@@ -281,15 +296,20 @@ mod tests {
 
     #[test]
     fn retries_transient_login_without_creating_an_account() {
-        let server=Server::start(vec![
-            (200,json!({"Healthy":true})),
-            (503,json!({"status":"Error"})),
-            (200,json!({"status":"OK","data":{"SessionTicket":"fixture"}})),
-            (200,json!({"status":"OK","data":{"Games":[]}})),
+        let server = Server::start(vec![
+            (200, json!({"Healthy":true})),
+            (503, json!({"status":"Error"})),
+            (
+                200,
+                json!({"status":"OK","data":{"SessionTicket":"fixture"}}),
+            ),
+            (200, json!({"status":"OK","data":{"Games":[]}})),
         ]);
-        PlayFab::prepare_at(&server.url, "fixture",IP,8777).unwrap();
+        PlayFab::prepare_at(&server.url, "fixture", IP, 8777,&super::AtomicBool::new(false)).unwrap();
         server.receive();
-        for _ in 0..2 {assert_eq!(server.receive().body["CreateAccount"], false);}
+        for _ in 0..2 {
+            assert_eq!(server.receive().body["CreateAccount"], false);
+        }
     }
 
     #[test]
@@ -320,7 +340,7 @@ mod tests {
             (200, json!({"status":"OK", "data":{"Games":[stale, fresh]}})),
         ]);
 
-        let client = PlayFab::prepare_at(&server.url, "fixture", IP, 8777).unwrap();
+        let client = PlayFab::prepare_at(&server.url, "fixture", IP, 8777,&super::AtomicBool::new(false)).unwrap();
         assert!(!client.registered().unwrap());
         assert!(client.registered().unwrap());
         assert!(server.receive().line.starts_with("GET /healthstatus "));
@@ -375,7 +395,7 @@ mod tests {
                 json!({"status":"Error", "errorMessage":"secret-ticket", "data":{"Games":[]}}),
             ),
         ]);
-        let error = PlayFab::prepare_at(&server.url, "secret-guid", IP, 8777)
+        let error = PlayFab::prepare_at(&server.url, "secret-guid", IP, 8777,&super::AtomicBool::new(false))
             .err()
             .expect("failed snapshot must block launch");
         assert!(!format!("{error:#}").contains("secret"));
@@ -392,7 +412,7 @@ mod tests {
     #[test]
     fn refuses_unhealthy_playfab_before_login() {
         let server = Server::start(vec![(200, json!({"Healthy":false}))]);
-        let error = PlayFab::prepare_at(&server.url, "fixture", IP, 8777)
+        let error = PlayFab::prepare_at(&server.url, "fixture", IP, 8777,&super::AtomicBool::new(false))
             .err()
             .expect("unhealthy API must block launch");
         assert!(format!("{error:#}").to_lowercase().contains("health"));

@@ -18,15 +18,15 @@ Both modes use the same game image. Build and smoke test it on native Linux `amd
 2. Port launcher configuration, Steam preparation, Wine supervision, server registration, and graceful shutdown. Port the remaining operator console and notification behavior. Exercise failure cases with mocked dependencies before testing real Steam and PlayFab.
 3. Ship the Rust Docker candidate and a standalone Compose project with named storage and matched game port settings. Verify public Steam entry, save, stop, and container recreation using a disposable world.
 4. Integrate the candidate into cluster Compose and K3s. Replace the Python commands inside the game and game-init containers with Rust entry points. Use the existing checker for UDP, RCON, and world readiness. Verify Direct and Playit endpoints, shutdown, PVC retention, Pod replacement, and rollback on an isolated instance for each profile.
-5. Remove the Python launcher and wheel pipeline, interpreter installation, and compatibility entry point from the game server repository after consumers have migrated. Verify that the Linux game images have no Python runtime, both modes still start and stop, and the public release can be pulled by digest.
+5. Retire the in-tree Python implementation once the new source, native image and opt-in consumers have passed the candidate checks. Production stays on the separately pinned upstream digest until live acceptance. Verify the eventual public release by digest.
 
 ## First increment: prepared build preflight
 
-`astro-game-launcher preflight INSTALL_DIR` runs without a game process, internet access, or third-party Rust crates. Rust 1.96 and edition 2024 match the other workspace builds. The command accepts a relative or absolute directory path as one OS-native argument, including paths with spaces.
+`astro-game-launcher preflight INSTALL_DIR` runs without a game process or internet access. Rust 1.96 and edition 2024 match the other workspace builds. The command accepts a relative or absolute directory path as one OS-native argument, including paths with spaces.
 
 - Require a nonempty regular file at `AstroServer.exe` and a regular `build.version` file. The first line of `build.version` is UTF-8 and contains at most 4096 bytes before the line ending. Accept a UTF-8 BOM, LF or CRLF, and a dotted ASCII numeric version followed by end of line, whitespace, or a hyphen suffix. Require at least two numeric components. For example, `1.47.12.0-DS-SHP` produces `1.47.12.0`.
 - Print only the version followed by a newline on success. On a build failure, print a diagnostic naming the affected path to stderr and exit 1. On command usage errors, print usage to stderr and exit 2. Help prints usage and exits 0.
-- Read the supplied files without creating or modifying files, launching Wine, invoking Steam, or contacting PlayFab. The Python launcher and current deployment image continue to serve production during this increment.
+- Read the supplied files without creating or modifying files, launching Wine, invoking Steam, or contacting PlayFab.
 - CI runs `cargo fmt --check`, `cargo test --locked`, and `cargo clippy --all-targets --locked -- -D warnings` on native Linux `amd64` and `arm64`. A passing preflight validates metadata and executable presence. Game startup and persistence are verified in later increments.
 
 ## Rust candidate for issue #5

@@ -99,7 +99,7 @@ pub fn launch(operation: Operation, options: Options) -> Result<()> {
         config.disable_encryption,
         network::public_ip,
     )?;
-    let wine = Wine::new(&config)?;
+    let mut wine = Wine::new(&config)?;
     wine.boot(config.wine_boot_timeout, &stop)?;
     supervise(config, wine, settings, version, &stop)
 }
@@ -114,7 +114,7 @@ fn variable(name: &str) -> Result<Option<String>> {
 
 fn supervise(
     config: Config,
-    wine: Wine,
+    mut wine: Wine,
     settings: ini::GameSettings,
     version: String,
     stop: &AtomicBool,
@@ -147,7 +147,7 @@ fn supervise(
         status_interval: Duration::from_secs_f64(config.server_status_interval),
     };
     runtime.log(&format!("Starting Astroneer {version} on {ip}:{port}"));
-    let session = network::PlayFab::prepare(&guid, ip, port)?;
+    let session = network::PlayFab::prepare(&guid, ip, port,stop)?;
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
@@ -203,7 +203,7 @@ impl Runtime {
 
     fn monitor(
         &mut self,
-        game: &mut Game<'_>,
+        game: &mut Game,
         stop: &AtomicBool,
         session: &network::PlayFab,
     ) -> Result<()> {
@@ -270,7 +270,7 @@ impl Runtime {
         }
     }
 
-    fn shutdown(&mut self, game: &mut Game<'_>) -> Result<()> {
+    fn shutdown(&mut self, game: &mut Game) -> Result<()> {
         // Reserve time within the 120 second grace period for a pending request,
         // Wine cleanup and bounded notification delivery.
         let deadline = Instant::now() + Duration::from_secs(100);

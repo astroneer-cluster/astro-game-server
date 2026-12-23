@@ -52,7 +52,7 @@ enum Command {
         #[arg(long)]
         initialize_rcon: bool,
     },
-    /// Generate launcher.toml if absent, otherwise validate it.
+    /// Generate launcher.toml or fill in missing defaults.
     Genconfig,
     /// Install or validate Steam app 728470.
     Install,

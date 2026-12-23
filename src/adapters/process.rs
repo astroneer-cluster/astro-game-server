@@ -35,6 +35,7 @@ pub struct Wine {
     wrapper: Option<PathBuf>,
     prefix: PathBuf,
     game: PathBuf,
+    active: bool,
 }
 
 fn executable(path: &Path) -> Result<PathBuf> {
@@ -68,6 +69,7 @@ impl Wine {
             wrapper,
             prefix: std::path::absolute(&config.wine_prefix_path)?,
             game: config.astro_server_path.clone(),
+            active: false,
         })
     }
 
@@ -88,7 +90,9 @@ impl Wine {
         command
     }
 
-    pub fn boot(&self, timeout: u64, stop: &AtomicBool) -> Result<()> {
+    pub fn boot(&mut self, timeout: u64, stop: &AtomicBool) -> Result<()> {
+        ensure!(!stop.load(Ordering::Relaxed),"cancelled");
+        self.active=true;
         let mut command = self.command(&self.wine);
         run(
             command.arg("wineboot"),
@@ -98,43 +102,43 @@ impl Wine {
         .context("wineboot")
     }
 
-    pub fn start(&self) -> Result<Game<'_>> {
+    pub fn start(&mut self) -> Result<Game> {
         let child = self
             .command(&self.wine)
             .arg(self.game.join("AstroServer.exe"))
             .arg("-log")
             .spawn()
             .context("start game under Wine")?;
-        Ok(Game { wine: self, child })
+        Ok(Game { child })
     }
 }
 
-pub struct Game<'a> {
-    wine: &'a Wine,
+pub struct Game {
     child: Child,
 }
 
-impl Game<'_> {
+impl Game {
     pub fn status(&mut self) -> Result<Option<ExitStatus>> {
         Ok(self.child.try_wait()?)
     }
 }
 
-// If supervision failed, clean up only the Wine prefix owned by this instance.
-impl Drop for Game<'_> {
+impl Drop for Game {
     fn drop(&mut self) {
         if matches!(self.child.try_wait(), Ok(Some(_))) {
             return;
         }
-        let mut server = self
-            .wine
-            .command(&self.wine.wine.with_file_name("wineserver"));
-        let _ = run(
-            server.args(["-k", "-w"]),
-            Some(Duration::from_secs(4)),
-            &AtomicBool::new(false),
-        );
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+// Wineboot can leave prefix processes behind even before a game has
+// spawned. Keep cleanup armed through every early return from startup.
+impl Drop for Wine {
+    fn drop(&mut self) {
+        if !self.active { return; }
+        let mut server=self.command(&self.wine.with_file_name("wineserver"));
+        let _=run(server.args(["-k","-w"]),Some(Duration::from_secs(4)),&AtomicBool::new(false));
     }
 }
