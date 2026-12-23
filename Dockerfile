@@ -17,7 +17,7 @@ FROM depot-${TARGETARCH} AS depot
 
 FROM ${WINE_BASE}
 ARG SOURCE_REVISION=unknown
-LABEL org.opencontainers.image.title="Astro Game Server" \
+LABEL org.opencontainers.image.title="Astroneer Game Server" \
       org.opencontainers.image.source="https://github.com/astroneer-cluster/astro-game-server" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.licenses="GPL-3.0-only"

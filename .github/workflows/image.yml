@@ -1,6 +1,7 @@
 name: Game runtime image
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
   push:
@@ -11,10 +12,33 @@ permissions:
   contents: read
 
 env:
-  IMAGE: ghcr.io/astroneer-cluster/astro-game-server
+  IMAGE: ghcr.io/astroneer-cluster/astroneer-game-server
 
 jobs:
+  target:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.select.outputs.tag }}
+    steps:
+      - name: Select the publication tag
+        id: select
+        if: github.repository == 'astroneer-cluster/astro-game-server'
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+              echo "::error::Select main for a manual image build."
+              exit 1
+            fi
+            echo "tag=sha-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: target
     strategy:
       fail-fast: false
       matrix:
@@ -36,7 +60,6 @@ jobs:
       - name: Check release tag
         if: github.ref_type == 'tag'
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - name: Build
         env:
@@ -44,28 +67,28 @@ jobs:
         run: |
           docker build --platform "linux/$ARCH" \
             --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
-            --tag astro-game-server:ci .
+            --tag astroneer-game-server:ci .
       - name: Verify runtime tools and standalone Compose
-        run: bash docker/check-image.sh astro-game-server:ci
+        run: bash docker/check-image.sh astroneer-game-server:ci
       - name: Test registration, graceful stop and persistent storage
         run: |
           rustup toolchain install 1.96.0 --profile minimal
           cargo +1.96.0 build --example fixture --locked
-          bash docker/smoke-test.sh astro-game-server:ci
+          bash docker/smoke-test.sh astroneer-game-server:ci
       - name: Upload verified architecture
-        if: github.ref_type == 'tag' && github.repository == 'astroneer-cluster/astro-game-server'
+        if: needs.target.outputs.tag != ''
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ARCH: ${{ matrix.architecture }}
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           candidate="$IMAGE:build-$GITHUB_RUN_ID-$ARCH"
-          docker tag astro-game-server:ci "$candidate"
+          docker tag astroneer-game-server:ci "$candidate"
           docker push "$candidate"
 
   publish:
-    if: github.ref_type == 'tag' && github.repository == 'astroneer-cluster/astro-game-server'
-    needs: build
+    if: needs.target.outputs.tag != ''
+    needs: [target, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -74,9 +97,18 @@ jobs:
       - name: Publish and inspect the multi-platform tag
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.target.outputs.tag }}
         run: |
+          set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           candidate="$IMAGE:build-$GITHUB_RUN_ID"
-          docker buildx imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" \
+          docker buildx imagetools create --tag "$IMAGE:$TAG" \
             "$candidate-amd64" "$candidate-arm64"
-          docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" | tee "$GITHUB_STEP_SUMMARY"
+          docker buildx imagetools inspect "$IMAGE:$TAG" | tee "$RUNNER_TEMP/manifest.txt"
+          digest=$(awk '$1 == "Digest:" { print $2; exit }' "$RUNNER_TEMP/manifest.txt")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect --raw "$IMAGE@$digest" |
+            jq -e '[.manifests[].platform | select(.os != "unknown") | .os + "/" + .architecture] |
+              sort == ["linux/amd64", "linux/arm64"]'
+          printf 'Published `%s:%s` from `%s` for Linux amd64 and arm64.\n\n' "$IMAGE" "$TAG" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf '`docker pull %s@%s`\n' "$IMAGE" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,7 +1,7 @@
 services:
   game:
     build: .
-    image: ${ASTRO_IMAGE:-astro-game-server:local}
+    image: ${ASTRO_IMAGE:-astroneer-game-server:local}
     environment:
       ASTRO_PUBLIC_IP: "${ASTRO_PUBLIC_IP:-}"
       ASTRO_PORT: "${ASTRO_PORT:-8777}"
