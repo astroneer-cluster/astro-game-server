@@ -41,7 +41,15 @@ fn generates_a_nested_config_and_preserves_existing_operator_settings() {
             .unwrap()
             .success()
     );
-    assert_eq!(fs::read_to_string(config).unwrap(), original);
+    let generated = fs::read_to_string(&config).unwrap();
+    assert!(generated.contains("# preserve comment"));
+    let doc: toml::Table = toml::from_str(&generated).unwrap();
+    assert_eq!(doc["launcher"]["AutoUpdateServer"].as_bool(), Some(false));
+    assert_eq!(doc["launcher"]["Custom"].as_integer(), Some(42));
+    assert_eq!(doc["launcher"]["AstroServerPath"].as_str(), Some("AstroneerServer"));
+    assert_eq!(doc["launcher"]["status"]["Interval"].as_integer(), Some(120));
+    assert!(cli(tmp.path()).args(["genconfig","-c"]).arg(&config).status().unwrap().success());
+    assert_eq!(fs::read_to_string(config).unwrap(), generated);
 }
 
 #[test]
