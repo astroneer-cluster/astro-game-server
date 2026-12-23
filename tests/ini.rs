@@ -210,3 +210,15 @@ fn cluster_init_allows_group_writes_under_a_restrictive_umask() {
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o770);
     }
 }
+
+#[test]
+fn retains_legacy_windows_server_names_without_transcoding() {
+    for name in [b"Caf\xe9".as_slice(),b"\xc7\xd1\xb1\xdb"] {
+        let temp=tempdir().unwrap();
+        let file=temp.path().join(SERVER);
+        let original=[SECTION.as_bytes(),b"\r\nServerName=",name,b"\r\nPublicIP=192.0.2.1\r\n"].concat();
+        fs::write(&file,original).unwrap();
+        apply(temp.path(),false);
+        assert_eq!(fs::read(file).unwrap(),[SECTION.as_bytes(),b"\r\nServerName=",name,b"\r\nPublicIP=192.0.2.55\r\n"].concat());
+    }
+}

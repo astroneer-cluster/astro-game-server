@@ -46,9 +46,22 @@ fn generates_a_nested_config_and_preserves_existing_operator_settings() {
     let doc: toml::Table = toml::from_str(&generated).unwrap();
     assert_eq!(doc["launcher"]["AutoUpdateServer"].as_bool(), Some(false));
     assert_eq!(doc["launcher"]["Custom"].as_integer(), Some(42));
-    assert_eq!(doc["launcher"]["AstroServerPath"].as_str(), Some("AstroneerServer"));
-    assert_eq!(doc["launcher"]["status"]["Interval"].as_integer(), Some(120));
-    assert!(cli(tmp.path()).args(["genconfig","-c"]).arg(&config).status().unwrap().success());
+    assert_eq!(
+        doc["launcher"]["AstroServerPath"].as_str(),
+        Some("AstroneerServer")
+    );
+    assert_eq!(
+        doc["launcher"]["status"]["Interval"].as_integer(),
+        Some(120)
+    );
+    assert!(
+        cli(tmp.path())
+            .args(["genconfig", "-c"])
+            .arg(&config)
+            .status()
+            .unwrap()
+            .success()
+    );
     assert_eq!(fs::read_to_string(config).unwrap(), generated);
 }
 
@@ -250,6 +263,8 @@ fn stops_wineboot_at_the_configured_deadline() {
     fs::write(build.join("AstroServer.exe"), "fixture").unwrap();
     fs::write(build.join("build.version"), "1.47.12.0\n").unwrap();
     executable(&root.join("wine"), "exec sleep 20");
+    executable(&root.join("wineserver"),r#"test "$*" = '-k -w'
+echo "$WINEPREFIX" > cleanup"#);
     let start = std::time::Instant::now();
     let out = cli(root)
         .env("ASTRO_PUBLIC_IP", "192.0.2.14")
@@ -262,6 +277,7 @@ fn stops_wineboot_at_the_configured_deadline() {
         "{out:?}"
     );
     assert!(start.elapsed().as_secs() < 5);
+    assert_eq!(fs::read_to_string(build.join("cleanup")).unwrap().trim(), root.join("winepfx").to_str().unwrap());
 }
 
 #[test]

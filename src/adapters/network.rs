@@ -280,6 +280,19 @@ mod tests {
     }
 
     #[test]
+    fn retries_transient_login_without_creating_an_account() {
+        let server=Server::start(vec![
+            (200,json!({"Healthy":true})),
+            (503,json!({"status":"Error"})),
+            (200,json!({"status":"OK","data":{"SessionTicket":"fixture"}})),
+            (200,json!({"status":"OK","data":{"Games":[]}})),
+        ]);
+        PlayFab::prepare_at(&server.url, "fixture",IP,8777).unwrap();
+        server.receive();
+        for _ in 0..2 {assert_eq!(server.receive().body["CreateAccount"], false);}
+    }
+
+    #[test]
     fn public_ip_requires_an_ipv4_answer() {
         let server = Server::start(vec![
             (200, json!({"ip":"192.0.2.3"})),
