@@ -15,10 +15,11 @@ docker run --rm --network none --entrypoint /bin/bash "$image" -ec '
     fi | grep -F wine-10.19
 '
 for port in 8777 29777; do
-    ASTRO_PORT="$port" docker compose config --format json |
+    ASTRO_IMAGE= ASTRO_PORT="$port" docker compose config --format json |
         jq -e --arg port "$port" '
             (.services | length == 1) and
-            (.services.game | .environment.ASTRO_PORT == $port and
+            (.services.game | .image == "astroneer-game-server:local" and
+            .environment.ASTRO_PORT == $port and
             (.stop_grace_period | IN("2m0s", "2m", "120s")) and (.ports | length == 1) and
             .ports[0].protocol == "udp" and .ports[0].published == $port and
             .ports[0].target == ($port|tonumber) and

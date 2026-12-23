@@ -29,3 +29,11 @@ Run `astro-game-launcher --help` for options. The working directory is `/astrotu
 Use a read-only build at `/astrotux/AstroneerServer` with a separate writable `Astro/Saved` mount for cluster Compose. The checker reads the selected configuration through a private mount. K3s must supply the correct endpoint and use direct termination of PID 1. The old image's Python preStop hook cannot target this binary. Keep approved templates pinned during migration.
 
 Verify Linux amd64 and arm64 natively. The offline TLS and RCON fixtures exercise process behavior and storage. Before rollout, verify external Steam entry, checker readiness, graceful shutdown and saved progress after restart and Pod replacement. Approve new revisions for dynamic workloads and retain rollback images.
+
+## Image publication
+
+Publish `ghcr.io/astroneer-cluster/astroneer-game-server` from the `astroneer-cluster/astro-game-server` source repository. Standalone Compose defaults to `astroneer-game-server:local` for local builds and accepts an explicit `ASTRO_IMAGE` for pull-only runs.
+
+- Pull requests and pushes to main build and test both architectures without publishing.
+- A manual GitHub Actions run on main publishes `sha-<full commit>`. A pushed version tag such as `v0.1.0` must point to a commit on main. Reject publication from other repositories and manual runs on other branches.
+- Run the image and storage smoke checks before uploading each native build. Inspect the published manifest for exactly Linux amd64 and arm64 and report the digest. Confirm anonymous access separately when the package is public. Publishing an image does not update any running workload.
