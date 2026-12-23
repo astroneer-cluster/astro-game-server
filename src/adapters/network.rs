@@ -54,7 +54,9 @@ pub fn check(ip: Ipv4Addr, port: u16, console_port: u16) {
     }
     // Never bind a public TCP listener or transmit console credentials.
     if TcpStream::connect_timeout(&(ip, console_port).into(), TIMEOUT).is_ok() {
-        eprintln!("TCP port {console_port} is reachable at the advertised address. Keep RCON private.");
+        eprintln!(
+            "TCP port {console_port} is reachable at the advertised address. Keep RCON private."
+        );
     }
 }
 
@@ -112,8 +114,8 @@ impl PlayFab {
 
     fn prepare_at(base: &str, guid: &str, ip: Ipv4Addr, port: u16) -> Result<Self> {
         let client = http_client()?;
-        let health = get_json(&client, &format!("{base}/healthstatus"))
-            .context("check PlayFab health")?;
+        let health =
+            get_json(&client, &format!("{base}/healthstatus")).context("check PlayFab health")?;
         ensure!(health["Healthy"] == true, "PlayFab is unhealthy");
         let ticket = login(&client, base, guid).context("PlayFab login")?;
         let mut session = Self {
@@ -123,7 +125,9 @@ impl PlayFab {
             ticket,
             previous: BTreeSet::new(),
         };
-        session.previous = session.lobbies().context("snapshot previous PlayFab lobbies")?;
+        session.previous = session
+            .lobbies()
+            .context("snapshot previous PlayFab lobbies")?;
         // Keep the snapshot even if cleanup fails or the lobby remains visible for a while.
         let started = Instant::now();
         for id in &session.previous {
@@ -153,9 +157,12 @@ impl PlayFab {
             "TagFilter": {"Includes": [{"Data": {"gameId": self.endpoint}}]}
         });
         let data = self.call("GetCurrentGames", request)?;
-        let games = data["Games"].as_array().context("missing PlayFab Games list")?;
+        let games = data["Games"]
+            .as_array()
+            .context("missing PlayFab Games list")?;
         // Recheck the endpoint before acting on any server returned by the remote filter.
-        games.iter()
+        games
+            .iter()
             .filter(|game| game["Tags"]["gameId"] == self.endpoint)
             .map(|game| {
                 game["LobbyID"]
@@ -179,16 +186,32 @@ impl PlayFab {
     }
 }
 
-fn playfab_request(client: &Client, base: &str, method: &str, body: &Value) -> reqwest::blocking::RequestBuilder {
-    client.post(format!("{base}/Client/{method}?sdk={SDK}"))
+fn playfab_request(
+    client: &Client,
+    base: &str,
+    method: &str,
+    body: &Value,
+) -> reqwest::blocking::RequestBuilder {
+    client
+        .post(format!("{base}/Client/{method}?sdk={SDK}"))
         .header("X-PlayFabSDK", SDK)
-        .header(USER_AGENT, "Astro/++UE4+Release-4.23-CL-0 Windows/10.0.19042.1.256.64bit")
+        .header(
+            USER_AGENT,
+            "Astro/++UE4+Release-4.23-CL-0 Windows/10.0.19042.1.256.64bit",
+        )
         .json(body)
 }
 
 fn send(request: reqwest::blocking::RequestBuilder) -> Result<(StatusCode, Value)> {
-    let response = request.send().map_err(|_| anyhow!("PlayFab request failed"))?;
-    Ok((response.status(), response.json().map_err(|_| anyhow!("invalid PlayFab response"))?))
+    let response = request
+        .send()
+        .map_err(|_| anyhow!("PlayFab request failed"))?;
+    Ok((
+        response.status(),
+        response
+            .json()
+            .map_err(|_| anyhow!("invalid PlayFab response"))?,
+    ))
 }
 
 fn login(client: &Client, base: &str, guid: &str) -> Result<HeaderValue> {
@@ -199,13 +222,19 @@ fn login(client: &Client, base: &str, guid: &str) -> Result<HeaderValue> {
     };
     let (mut status, mut response) = attempt(false)?;
     if (status == StatusCode::BAD_REQUEST || status.is_success())
-        && response["code"] == 400 && response["error"] == "AccountNotFound"
+        && response["code"] == 400
+        && response["error"] == "AccountNotFound"
     {
         (status, response) = attempt(true)?;
     }
-    ensure!(status.is_success() && response["status"] == "OK", "login rejected (HTTP {status})");
-    let value = response["data"]["SessionTicket"].as_str()
-        .filter(|s| !s.trim().is_empty()).context("missing session ticket")?;
+    ensure!(
+        status.is_success() && response["status"] == "OK",
+        "login rejected (HTTP {status})"
+    );
+    let value = response["data"]["SessionTicket"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .context("missing session ticket")?;
     let mut ticket = HeaderValue::from_str(value).context("invalid session ticket")?;
     ticket.set_sensitive(true);
     Ok(ticket)
@@ -218,18 +247,25 @@ pub(super) mod http_double;
 mod tests {
     use super::{PlayFab, http_double::Server, public_ip_at};
     use serde_json::json;
-    use std::{net::{Ipv4Addr, UdpSocket}, time::Duration};
+    use std::{
+        net::{Ipv4Addr, UdpSocket},
+        time::Duration,
+    };
 
     const IP: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 3);
 
     #[test]
     fn udp_check_reaches_the_game_port_and_answers_only_the_expected_probe() {
         let listener = UdpSocket::bind("127.0.0.1:0").unwrap();
-        listener.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        listener
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
         assert!(super::local_udp(&listener, Ipv4Addr::LOCALHOST).unwrap());
 
         let remote = UdpSocket::bind("127.0.0.1:0").unwrap();
-        remote.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        remote
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
         remote.connect(listener.local_addr().unwrap()).unwrap();
         remote.send(b"unrelated").unwrap();
         assert!(!super::answer_probe(&listener).unwrap());
@@ -261,7 +297,10 @@ mod tests {
         let server = Server::start(vec![
             (200, json!({"Healthy":true})),
             (400, json!({"code":400, "error":"AccountNotFound"})),
-            (200, json!({"status":"OK", "data":{"SessionTicket":"ticket"}})),
+            (
+                200,
+                json!({"status":"OK", "data":{"SessionTicket":"ticket"}}),
+            ),
             (200, json!({"status":"OK", "data":{"Games":[stale, other]}})),
             (500, json!({"status":"Error"})),
             (200, json!({"status":"OK", "data":{"Games":[stale, other]}})),
@@ -274,7 +313,11 @@ mod tests {
         assert!(server.receive().line.starts_with("GET /healthstatus "));
         for create in [false, true] {
             let login = server.receive();
-            assert!(login.line.starts_with("POST /Client/LoginWithCustomID?sdk=UE4MKPL-1.49.201027 "));
+            assert!(
+                login
+                    .line
+                    .starts_with("POST /Client/LoginWithCustomID?sdk=UE4MKPL-1.49.201027 ")
+            );
             assert_eq!(
                 login.body,
                 json!({"CreateAccount":create, "CustomId":"fixture", "TitleId":"5EA1"})
@@ -282,14 +325,27 @@ mod tests {
         }
         let games = server.receive();
         assert!(games.line.starts_with("POST /Client/GetCurrentGames?"));
-        assert!(games.headers.to_lowercase().contains("x-authorization: ticket"));
-        assert_eq!(games.body["TagFilter"]["Includes"][0]["Data"]["gameId"], "192.0.2.3:8777");
+        assert!(
+            games
+                .headers
+                .to_lowercase()
+                .contains("x-authorization: ticket")
+        );
+        assert_eq!(
+            games.body["TagFilter"]["Includes"][0]["Data"]["gameId"],
+            "192.0.2.3:8777"
+        );
         let cleanup = server.receive();
         assert!(cleanup.line.starts_with("POST /Client/ExecuteCloudScript?"));
         assert_eq!(cleanup.body["FunctionName"], "deregisterDedicatedServer");
         assert_eq!(cleanup.body["FunctionParameter"]["lobbyId"], "stale");
         for _ in 0..2 {
-            assert!(server.receive().line.starts_with("POST /Client/GetCurrentGames?"));
+            assert!(
+                server
+                    .receive()
+                    .line
+                    .starts_with("POST /Client/GetCurrentGames?")
+            );
         }
     }
 
@@ -297,8 +353,14 @@ mod tests {
     fn rejects_failed_lobby_snapshot_without_disclosing_secrets() {
         let server = Server::start(vec![
             (200, json!({"Healthy":true})),
-            (200, json!({"status":"OK", "data":{"SessionTicket":"secret-ticket"}})),
-            (200, json!({"status":"Error", "errorMessage":"secret-ticket", "data":{"Games":[]}})),
+            (
+                200,
+                json!({"status":"OK", "data":{"SessionTicket":"secret-ticket"}}),
+            ),
+            (
+                200,
+                json!({"status":"Error", "errorMessage":"secret-ticket", "data":{"Games":[]}}),
+            ),
         ]);
         let error = PlayFab::prepare_at(&server.url, "secret-guid", IP, 8777)
             .err()
@@ -306,7 +368,12 @@ mod tests {
         assert!(!format!("{error:#}").contains("secret"));
         server.receive();
         server.receive();
-        assert!(server.receive().line.starts_with("POST /Client/GetCurrentGames?"));
+        assert!(
+            server
+                .receive()
+                .line
+                .starts_with("POST /Client/GetCurrentGames?")
+        );
     }
 
     #[test]

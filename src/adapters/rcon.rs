@@ -22,13 +22,19 @@ pub struct Rcon {
 
 impl Rcon {
     pub fn new(port: u16, password: String) -> Self {
-        Self { port, password, previous: None, pending: None }
+        Self {
+            port,
+            password,
+            previous: None,
+            pending: None,
+        }
     }
 
     fn connect(&mut self) -> Result<Session> {
         self.pending = None;
         let address = (Ipv4Addr::LOCALHOST, self.port).into();
-        let stream = TcpStream::connect_timeout(&address, TIMEOUT).context("Connecting to game RCON")?;
+        let stream =
+            TcpStream::connect_timeout(&address, TIMEOUT).context("Connecting to game RCON")?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         let mut session = Session(stream);
         session.send(&self.password)?;
@@ -53,14 +59,23 @@ impl Rcon {
         let players = session.players()?;
         let saves = session.saves()?;
         let current = Snapshot {
-            online: players.into_iter().filter(|p| p.in_game)
-                .map(|p| (p.player_guid, p.player_name)).collect(),
-            saved_at: saves.game_list.into_iter()
+            online: players
+                .into_iter()
+                .filter(|p| p.in_game)
+                .map(|p| (p.player_guid, p.player_name))
+                .collect(),
+            saved_at: saves
+                .game_list
+                .into_iter()
                 .find(|game| Some(&game.name) == saves.active_save_name.as_ref())
                 .map(|game| game.date),
             active_save: saves.active_save_name.filter(|name| !name.is_empty()),
         };
-        let events = self.previous.as_ref().map(|last| current.changes_since(last)).unwrap_or_default();
+        let events = self
+            .previous
+            .as_ref()
+            .map(|last| current.changes_since(last))
+            .unwrap_or_default();
         self.previous = Some(current);
         Ok(events)
     }
@@ -70,24 +85,43 @@ impl Rcon {
             Command::Message(message) => Ok(message),
             Command::Info => self.connect()?.info(),
             Command::List(category) => {
-                let players: Vec<_> = self.connect()?.players()?.into_iter()
-                    .filter(|p| p.in_game && category.is_none_or(|c| p.player_category.as_deref() == Some(c)))
+                let players: Vec<_> = self
+                    .connect()?
+                    .players()?
+                    .into_iter()
+                    .filter(|p| {
+                        p.in_game
+                            && category.is_none_or(|c| p.player_category.as_deref() == Some(c))
+                    })
                     .map(|p| format!("{} ({})", p.player_name, p.player_guid))
                     .collect();
-                Ok(format!("Online players ({})\n{}", players.len(), players.join("\n")))
+                Ok(format!(
+                    "Online players ({})\n{}",
+                    players.len(),
+                    players.join("\n")
+                ))
             }
             Command::Player(key) => {
                 let player = self.connect()?.player(&key)?;
-                Ok(format!("Name: {}\nGUID: {}\nCategory: {}\nOnline: {}",
-                    player.player_name, player.player_guid, player.player_category.as_deref().unwrap_or("unknown"),
-                    player.in_game))
+                Ok(format!(
+                    "Name: {}\nGUID: {}\nCategory: {}\nOnline: {}",
+                    player.player_name,
+                    player.player_guid,
+                    player.player_category.as_deref().unwrap_or("unknown"),
+                    player.in_game
+                ))
             }
             Command::SetCategory(key, category) => {
                 let mut session = self.connect()?;
                 let name = session.player(&key)?.player_name;
-                ensure!(!name.is_empty() && !name.chars().any(char::is_control), "Invalid player name");
+                ensure!(
+                    !name.is_empty() && !name.chars().any(char::is_control),
+                    "Invalid player name"
+                );
                 let quoted = serde_json::to_string(&name)?;
-                session.action(&format!("DSSetPlayerCategoryForPlayerName {quoted} {category}"))?;
+                session.action(&format!(
+                    "DSSetPlayerCategoryForPlayerName {quoted} {category}"
+                ))?;
                 Ok("Changed player category".into())
             }
             Command::Kick(key) => {
@@ -95,7 +129,11 @@ impl Rcon {
                 let player = session.player(&key)?;
                 ensure!(player.in_game, "Player is offline");
                 let guid = player.player_guid;
-                ensure!(!guid.is_empty() && guid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'), "Invalid player GUID");
+                ensure!(
+                    !guid.is_empty()
+                        && guid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+                    "Invalid player GUID"
+                );
                 session.confirm_text(
                     &format!("DSKickPlayerGuid {guid}"),
                     b"UAstroServerCommExecutor::DSKickPlayerGuid",
@@ -110,21 +148,33 @@ impl Rcon {
                 for game in saves.game_list {
                     let active = Some(&game.name) == saves.active_save_name.as_ref();
                     let marker = if active { "*" } else { "-" };
-                    let creative = if game.creative == Some(true) { " (creative)" } else { "" };
+                    let creative = if game.creative == Some(true) {
+                        " (creative)"
+                    } else {
+                        ""
+                    };
                     lines.push(format!("{marker} {} [{}]{creative}", game.name, game.date));
                 }
                 Ok(lines.join("\n"))
             }
             Command::Save(name) => {
-                let command = name.map(|s| format!("DSSaveGame \"{s}\"")).unwrap_or_else(|| "DSSaveGame".into());
+                let command = name
+                    .map(|s| format!("DSSaveGame \"{s}\""))
+                    .unwrap_or_else(|| "DSSaveGame".into());
                 self.send_once(&command)?;
                 Ok("Saving the game...".into())
             }
             Command::Load(name) => {
                 let mut session = self.connect()?;
                 let saves = session.saves()?;
-                ensure!(saves.active_save_name.as_ref() != Some(&name), "Save already loaded");
-                ensure!(saves.game_list.iter().any(|game| game.name == name), "Save not found");
+                ensure!(
+                    saves.active_save_name.as_ref() != Some(&name),
+                    "Save already loaded"
+                );
+                ensure!(
+                    saves.game_list.iter().any(|game| game.name == name),
+                    "Save not found"
+                );
                 session.action(&format!("DSLoadGame \"{name}\""))?;
                 Ok("Loading save...".into())
             }
@@ -161,21 +211,32 @@ struct Session(TcpStream);
 impl Session {
     fn send(&mut self, line: &str) -> Result<()> {
         ensure!(!line.contains(['\n', '\r', '\0']), "Invalid RCON line");
-        self.0.write_all(format!("{line}\n").as_bytes()).context("Writing to game RCON")
+        self.0
+            .write_all(format!("{line}\n").as_bytes())
+            .context("Writing to game RCON")
     }
 
     // Replies may span reads and need not end in a newline. Bound both the
     // total time and bytes so a slow peer cannot delay signal handling.
-    fn request<T>(&mut self, command: &str, parse: impl Fn(&[u8]) -> Result<Option<T>>) -> Result<T> {
+    fn request<T>(
+        &mut self,
+        command: &str,
+        parse: impl Fn(&[u8]) -> Result<Option<T>>,
+    ) -> Result<T> {
         self.send(command)?;
         let deadline = Instant::now() + TIMEOUT;
         let mut bytes = Vec::new();
         let mut chunk = [0; 4096];
         loop {
-            let remaining = deadline.checked_duration_since(Instant::now()).context("RCON timed out")?;
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .context("RCON timed out")?;
             self.0.set_read_timeout(Some(remaining))?;
             let count = self.0.read(&mut chunk).context("Reading game RCON")?;
-            ensure!(count > 0 && bytes.len() + count <= MAX_REPLY, "Incomplete or oversized RCON response");
+            ensure!(
+                count > 0 && bytes.len() + count <= MAX_REPLY,
+                "Incomplete or oversized RCON response"
+            );
             bytes.extend_from_slice(&chunk[..count]);
             if let Some(reply) = parse(&bytes)? {
                 return Ok(reply);
@@ -196,7 +257,10 @@ impl Session {
         struct Reply {
             status: bool,
         }
-        ensure!(self.query::<Reply>(command)?.status, "RCON command rejected");
+        ensure!(
+            self.query::<Reply>(command)?.status,
+            "RCON command rejected"
+        );
         Ok(())
     }
 
@@ -206,7 +270,10 @@ impl Session {
             if text.starts_with(prefix) && text.ends_with(success) {
                 return Ok(Some(()));
             }
-            ensure!(!text.contains(&b'\n') && !bytes.ends_with(b"\n"), "RCON command rejected");
+            ensure!(
+                !text.contains(&b'\n') && !bytes.ends_with(b"\n"),
+                "RCON command rejected"
+            );
             Ok(None)
         })
     }
@@ -221,7 +288,10 @@ impl Session {
     }
 
     fn player(&mut self, key: &str) -> Result<Player> {
-        let mut matches = self.players()?.into_iter().filter(|p| p.player_guid == key || p.player_name == key);
+        let mut matches = self
+            .players()?
+            .into_iter()
+            .filter(|p| p.player_guid == key || p.player_name == key);
         let player = matches.next().context("Unknown player")?;
         ensure!(matches.next().is_none(), "Ambiguous player. Use a GUID.");
         Ok(player)
@@ -233,7 +303,9 @@ impl Session {
 
     fn whitelist(&mut self, requested: Option<bool>) -> Result<String> {
         let stats: Value = self.query("DSServerStatistics")?;
-        let current = stats["isEnforcingWhitelist"].as_bool().context("Missing whitelist status")?;
+        let current = stats["isEnforcingWhitelist"]
+            .as_bool()
+            .context("Missing whitelist status")?;
         let enabled = requested.unwrap_or(current);
         if enabled != current {
             self.confirm_text(
@@ -242,7 +314,10 @@ impl Session {
                 b"1",
             )?;
         }
-        Ok(format!("Whitelist {}", if enabled { "enabled" } else { "disabled" }))
+        Ok(format!(
+            "Whitelist {}",
+            if enabled { "enabled" } else { "disabled" }
+        ))
     }
 
     fn info(&mut self) -> Result<String> {
@@ -263,7 +338,9 @@ impl Session {
         ] {
             match &stats[field] {
                 Value::String(value) => lines.push(format!("{label}: {value}")),
-                value @ (Value::Number(_) | Value::Bool(_)) => lines.push(format!("{label}: {value}")),
+                value @ (Value::Number(_) | Value::Bool(_)) => {
+                    lines.push(format!("{label}: {value}"))
+                }
                 _ => {}
             }
         }
@@ -301,7 +378,9 @@ mod tests {
         let server = thread::spawn(move || {
             for session in sessions {
                 let (stream, _) = listener.accept().unwrap();
-                stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
                 let mut socket = BufReader::new(stream);
                 let mut line = String::new();
                 socket.read_line(&mut line).unwrap();
@@ -338,11 +417,17 @@ mod tests {
             vec![players],
             vec![
                 players,
-                ("DSSetPlayerCategoryForPlayerName \"Ada A\" Whitelisted", r#"{"status":true}"#),
+                (
+                    "DSSetPlayerCategoryForPlayerName \"Ada A\" Whitelisted",
+                    r#"{"status":true}"#,
+                ),
             ],
             vec![
                 players,
-                ("DSKickPlayerGuid a-1", "UAstroServerCommExecutor::DSKickPlayerGuid: Player kicked\n"),
+                (
+                    "DSKickPlayerGuid a-1",
+                    "UAstroServerCommExecutor::DSKickPlayerGuid: Player kicked\n",
+                ),
             ],
         ]);
         let listed = rcon.execute("list admin").unwrap();
@@ -388,11 +473,18 @@ mod tests {
             vec![stats],
             vec![
                 stats,
-                ("DSSetDenyUnlisted true", "UAstroServerCommExecutor::DSSetDenyUnlisted: SetDenyUnlistedPlayers 1\n"),
+                (
+                    "DSSetDenyUnlisted true",
+                    "UAstroServerCommExecutor::DSSetDenyUnlisted: SetDenyUnlistedPlayers 1\n",
+                ),
             ],
             vec![("DSServerStatistics", "invalid password: sensitive")],
         ]);
-        assert!(rcon.execute("whitelist status").unwrap().contains("disabled"));
+        assert!(
+            rcon.execute("whitelist status")
+                .unwrap()
+                .contains("disabled")
+        );
         rcon.execute("whitelist enable").unwrap();
         let error = rcon.execute("info").unwrap_err();
         let message = format!("{error:#}");
@@ -403,26 +495,43 @@ mod tests {
     #[test]
     fn polls_complete_snapshots_and_reports_player_swaps_saves_and_world_changes() {
         let players = ("DSListPlayers", PLAYERS);
-        let swapped = ("DSListPlayers", r#"{"playerInfo":[
+        let swapped = (
+            "DSListPlayers",
+            r#"{"playerInfo":[
             {"playerName":"Ada A","playerGuid":"a-1","inGame":true},
             {"playerName":"Bo","playerGuid":"b-2","inGame":true}
-        ]}"#);
-        let saved = ("DSListGames", r#"{"activeSaveName":"Home","gameList":[
+        ]}"#,
+        );
+        let saved = (
+            "DSListGames",
+            r#"{"activeSaveName":"Home","gameList":[
             {"name":"Home","date":"2026.12.22-12.15.14"}
-        ]}"#);
+        ]}"#,
+        );
         let (mut rcon, server) = fixture(vec![
             vec![players, ("DSListGames", SAVES)],
             vec![swapped, ("DSListGames", "bad response")],
             vec![swapped, saved],
             vec![swapped, saved],
-            vec![swapped, ("DSListGames", r#"{"activeSaveName":"Next","gameList":[]}"#)],
+            vec![
+                swapped,
+                ("DSListGames", r#"{"activeSaveName":"Next","gameList":[]}"#),
+            ],
         ]);
         assert!(rcon.poll().unwrap().is_empty());
         assert!(rcon.poll().is_err());
         let events = rcon.poll().unwrap();
         assert_eq!(events.len(), 3);
-        assert!(events.iter().any(|(key, text)| *key == "player_join" && text.contains("Bo")));
-        assert!(events.iter().any(|(key, text)| *key == "player_leave" && text.contains("Cal")));
+        assert!(
+            events
+                .iter()
+                .any(|(key, text)| *key == "player_join" && text.contains("Bo"))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|(key, text)| *key == "player_leave" && text.contains("Cal"))
+        );
         assert!(events.iter().any(|(key, _)| *key == "save"));
         assert!(rcon.poll().unwrap().is_empty());
         assert_eq!(rcon.poll().unwrap()[0].0, "savegame_change");

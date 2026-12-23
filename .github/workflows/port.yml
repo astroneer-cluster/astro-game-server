@@ -25,3 +25,24 @@ jobs:
       - run: cargo +1.96.0 test --locked --no-fail-fast
       - if: always()
         run: cargo +1.96.0 clippy --all-targets --locked -- -D warnings
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          docker build -t old-runtime .
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 build --locked --example fixture --bin astro-game-launcher
+          cd target/debug
+          docker build -t peer-test -f- . <<'EOF'
+          FROM old-runtime
+          COPY astro-game-launcher /usr/local/bin/
+          ENTRYPOINT ["/usr/local/bin/astro-game-launcher"]
+          CMD ["serve"]
+          EOF
+      - run: bash docker/smoke-test.sh peer-test
+      - if: always()
+        run: bash docker/check-image.sh old-runtime

@@ -7,10 +7,12 @@ const SECTION: &str = "[/Script/Astro.AstroServerSettings]";
 
 fn configure(dir: &Path, ip: &str, port: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_astro-game-launcher"));
-    command
-        .args(["configure", "--config-dir"])
-        .arg(dir)
-        .args(["--public-ip", ip, "--public-port", port]);
+    command.args(["configure", "--config-dir"]).arg(dir).args([
+        "--public-ip",
+        ip,
+        "--public-port",
+        port,
+    ]);
     command
 }
 
@@ -114,9 +116,15 @@ fn invalid_second_file_leaves_both_originals_intact() {
     let engine = temp.path().join("Engine.ini");
     let server = temp.path().join(SERVER);
     fs::write(&engine, "[URL]\nPort=8777\n").unwrap();
-    for invalid in [b"ConsolePassword=fixture\xff".as_slice(), b"\xff\xfeA", b"\xfe\xff\xd8\0"] {
+    for invalid in [
+        b"ConsolePassword=fixture\xff".as_slice(),
+        b"\xff\xfeA",
+        b"\xfe\xff\xd8\0",
+    ] {
         fs::write(&server, invalid).unwrap();
-        let output = configure(temp.path(), "192.0.2.55", "35769").output().unwrap();
+        let output = configure(temp.path(), "192.0.2.55", "35769")
+            .output()
+            .unwrap();
         assert!(!output.status.success());
         assert!(!String::from_utf8_lossy(&output.stderr).contains("fixture"));
         assert_eq!(fs::read(&engine).unwrap(), b"[URL]\nPort=8777\n");

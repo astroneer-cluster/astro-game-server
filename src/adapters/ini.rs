@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::{
     fmt::Write as _,
     fs,
@@ -5,8 +7,6 @@ use std::{
     net::Ipv4Addr,
     path::{Path, PathBuf},
 };
-#[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
 use anyhow::{Context, Result, ensure};
 use tempfile::NamedTempFile;
@@ -69,12 +69,18 @@ pub fn initialize(
     let ip = match (ip, server.get(SERVER, "PublicIP")) {
         (Some(ip), _) => ip,
         (None, None | Some("")) => lookup().context("lookup game IPv4 address")?,
-        (None, Some(value)) => value.parse().context("invalid PublicIP in AstroServerSettings.ini")?,
+        (None, Some(value)) => value
+            .parse()
+            .context("invalid PublicIP in AstroServerSettings.ini")?,
     };
     validate_endpoint(ip, port)?;
 
     engine.set("URL", "Port", &port.to_string());
-    engine.set("SystemSettings", "net.AllowEncryption", if disable_encryption { "False" } else { "True" });
+    engine.set(
+        "SystemSettings",
+        "net.AllowEncryption",
+        if disable_encryption { "False" } else { "True" },
+    );
     engine.default_value(DRIVER, "MaxClientRate", "1000000");
     engine.default_value(DRIVER, "MaxInternetClientRate", "1000000");
     server.set(SERVER, "PublicIP", &ip.to_string());
@@ -97,7 +103,13 @@ pub fn initialize(
     server.patch(SERVER, "ServerGuid", &guid, true);
     let password = server.password()?;
     save_settings(engine, server)?;
-    Ok(GameSettings { ip, port, guid, console_port, password })
+    Ok(GameSettings {
+        ip,
+        port,
+        guid,
+        console_port,
+        password,
+    })
 }
 
 fn validate_endpoint(ip: Ipv4Addr, port: u16) -> Result<()> {
@@ -119,12 +131,18 @@ fn hex(bytes: &[u8]) -> String {
 
 fn open_settings(directory: &Path) -> Result<(Ini, Ini)> {
     for path in directory.ancestors().take(2) {
-        ensure!(!path.is_symlink(), "unsafe settings directory {}", path.display());
+        ensure!(
+            !path.is_symlink(),
+            "unsafe settings directory {}",
+            path.display()
+        );
     }
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     builder.mode(0o770);
-    builder.recursive(true).create(directory)
+    builder
+        .recursive(true)
+        .create(directory)
         .with_context(|| format!("create settings directory {}", directory.display()))?;
     let engine = Ini::read(directory.join("Engine.ini"))?;
     let server = Ini::read(directory.join("AstroServerSettings.ini"))?;
@@ -135,7 +153,8 @@ fn open_settings(directory: &Path) -> Result<(Ini, Ini)> {
 fn save_settings(engine: Ini, server: Ini) -> Result<()> {
     let staged = [engine.stage()?, server.stage()?];
     for (file, path) in staged.into_iter().flatten() {
-        file.persist(&path).with_context(|| format!("replace {}", path.display()))?;
+        file.persist(&path)
+            .with_context(|| format!("replace {}", path.display()))?;
     }
     Ok(())
 }
@@ -180,11 +199,15 @@ impl Ini {
         }
         let mut file = NamedTempFile::new_in(self.path.parent().expect("INI directory"))
             .with_context(|| format!("stage {}", self.path.display()))?;
-        file.write_all(&bytes).with_context(|| format!("write {}", self.path.display()))?;
+        file.write_all(&bytes)
+            .with_context(|| format!("write {}", self.path.display()))?;
         #[cfg(unix)]
-        file.as_file().set_permissions(fs::Permissions::from_mode(self.mode))
+        file.as_file()
+            .set_permissions(fs::Permissions::from_mode(self.mode))
             .with_context(|| format!("set permissions for {}", self.path.display()))?;
-        file.as_file().sync_all().with_context(|| format!("sync {}", self.path.display()))?;
+        file.as_file()
+            .sync_all()
+            .with_context(|| format!("sync {}", self.path.display()))?;
         Ok(Some((file, self.path)))
     }
 
@@ -205,7 +228,10 @@ impl Ini {
         let Some(value) = self.get(section, key) else {
             return Ok(fallback);
         };
-        value.parse::<u16>().ok().filter(|&port| port != 0)
+        value
+            .parse::<u16>()
+            .ok()
+            .filter(|&port| port != 0)
             .with_context(|| format!("invalid {key} in {}", self.path.display()))
     }
 
@@ -224,7 +250,10 @@ impl Ini {
                 hex(&bytes)
             }
         };
-        ensure!(!password.chars().any(char::is_control), "invalid ConsolePassword");
+        ensure!(
+            !password.chars().any(char::is_control),
+            "invalid ConsolePassword"
+        );
         self.patch(SERVER, "ConsolePassword", &password, true);
         Ok(password)
     }
@@ -236,7 +265,11 @@ impl Ini {
     // Unreal INIs can repeat both sections and keys. Keep the original lines of
     // unrelated entries, including repeated player records and path lists.
     fn patch(&mut self, section: &str, key: &str, value: &str, preserve: bool) {
-        let newline = if self.text.contains("\r\n") { "\r\n" } else { "\n" };
+        let newline = if self.text.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
         let mut output = String::with_capacity(self.text.len());
         let mut inside = false;
         let mut seen_section = false;
@@ -283,8 +316,10 @@ fn append(text: &mut String, line: &str, newline: &str) {
 fn header(line: &str) -> Option<&str> {
     let (name, suffix) = line.trim().strip_prefix('[')?.split_once(']')?;
     let suffix = suffix.trim_start();
-    (!name.is_empty() && !name.contains('[') && (suffix.is_empty() || suffix.starts_with([';', '#'])))
-        .then_some(name)
+    (!name.is_empty()
+        && !name.contains('[')
+        && (suffix.is_empty() || suffix.starts_with([';', '#'])))
+    .then_some(name)
 }
 
 fn assignment<'a>(line: &'a str, key: &str) -> Option<&'a str> {
@@ -293,7 +328,12 @@ fn assignment<'a>(line: &'a str, key: &str) -> Option<&'a str> {
         return None;
     }
     let value = value.trim();
-    Some(value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value))
+    Some(
+        value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .unwrap_or(value),
+    )
 }
 
 fn decode(bytes: &[u8]) -> Result<String> {

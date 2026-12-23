@@ -35,7 +35,11 @@ savegame new [name] (disabled under Wine)";
 fn help(topic: &[&str]) -> Result<String> {
     let usage = USAGE
         .lines()
-        .filter(|line| line.split_whitespace().take(topic.len()).eq(topic.iter().copied()))
+        .filter(|line| {
+            line.split_whitespace()
+                .take(topic.len())
+                .eq(topic.iter().copied())
+        })
         .collect::<Vec<_>>()
         .join("\n");
     ensure!(!usage.is_empty(), "Unknown help topic. Try 'help'.");
@@ -58,7 +62,9 @@ fn save_name(value: &str) -> Result<String> {
             && value.len() <= 128
             && value.trim() == value
             && !value.ends_with('.')
-            && value.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.')),
+            && value
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.')),
         "Invalid save name"
     );
     Ok(value.to_owned())
@@ -78,7 +84,9 @@ impl Command {
             ["list", "owner"] => Self::List(Some("Owner")),
             ["list", filter] => Self::List(Some(category(filter)?)),
             ["player", "get", player] => Self::Player((*player).into()),
-            ["player", "set", player, value] => Self::SetCategory((*player).into(), category(value)?),
+            ["player", "set", player, value] => {
+                Self::SetCategory((*player).into(), category(value)?)
+            }
             ["kick", player] => Self::Kick((*player).into()),
             ["whitelist", "status"] => Self::Whitelist(None),
             ["whitelist", "enable"] => Self::Whitelist(Some(true)),
@@ -109,12 +117,18 @@ impl Snapshot {
         let mut events = Vec::new();
         for (id, name) in &self.online {
             if !previous.online.contains_key(id) {
-                events.push(("player_join", format!("Player '{name}'({id}) joined the game")));
+                events.push((
+                    "player_join",
+                    format!("Player '{name}'({id}) joined the game"),
+                ));
             }
         }
         for (id, name) in &previous.online {
             if !self.online.contains_key(id) {
-                events.push(("player_leave", format!("Player '{name}'({id}) left the game")));
+                events.push((
+                    "player_leave",
+                    format!("Player '{name}'({id}) left the game"),
+                ));
             }
         }
         if self.active_save != previous.active_save {

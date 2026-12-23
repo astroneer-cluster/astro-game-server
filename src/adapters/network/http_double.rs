@@ -49,7 +49,12 @@ impl Server {
                 } else {
                     serde_json::from_slice(&body).unwrap()
                 };
-                tx.send(Request { line, headers, body }).unwrap();
+                tx.send(Request {
+                    line,
+                    headers,
+                    body,
+                })
+                .unwrap();
                 let body = reply.to_string();
                 write!(
                     stream,

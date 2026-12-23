@@ -32,9 +32,20 @@ impl Default for Notifications {
             method: String::new(),
             name: "Astroneer Dedicated Server".into(),
             whitelist: [
-                "message", "start", "registered", "shutdown", "crash", "player_join",
-                "player_leave", "command", "save", "savegame_change"
-            ].into_iter().map(str::to_owned).collect(),
+                "message",
+                "start",
+                "registered",
+                "shutdown",
+                "crash",
+                "player_join",
+                "player_leave",
+                "command",
+                "save",
+                "savegame_change",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
             discord: None,
             ntfy: None,
         }
@@ -58,7 +69,10 @@ struct Ntfy {
 
 impl Default for Ntfy {
     fn default() -> Self {
-        Self { topic: String::new(), server: "https://ntfy.sh".into() }
+        Self {
+            topic: String::new(),
+            server: "https://ntfy.sh".into(),
+        }
     }
 }
 
@@ -75,7 +89,11 @@ pub struct Status {
 
 impl Default for Status {
     fn default() -> Self {
-        Self { enabled: false, interval: 120, endpoint: String::new() }
+        Self {
+            enabled: false,
+            interval: 120,
+            endpoint: String::new(),
+        }
     }
 }
 
@@ -123,7 +141,10 @@ impl Channel {
                 "priority": priority,
             })),
         };
-        if !request.send().is_ok_and(|response| response.status().is_success()) {
+        if !request
+            .send()
+            .is_ok_and(|response| response.status().is_success())
+        {
             // HTTP error messages can include secret webhook paths.
             eprintln!("Could not send launcher notification");
         }
@@ -152,10 +173,13 @@ impl Status {
                 _ => ("down", "Server crashed"),
             };
             running = status == "up";
-            let result = client.get(&self.endpoint)
-                .query(&[("status",status), ("msg",message)])
+            let result = client
+                .get(&self.endpoint)
+                .query(&[("status", status), ("msg", message)])
                 .send();
-            if !result.is_ok_and(|r| r.status().is_success() && r.json::<Value>().is_ok_and(|v| v["ok"] == true)) {
+            if !result.is_ok_and(|r| {
+                r.status().is_success() && r.json::<Value>().is_ok_and(|v| v["ok"] == true)
+            }) {
                 eprintln!("Could not confirm launcher status update");
             }
         }
@@ -175,15 +199,23 @@ impl<T: Send + 'static> Worker<T> {
         let (done, drained) = mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let cancel = cancelled.clone();
-        thread::Builder::new().spawn(move || {
-            work(receiver, cancel);
-            let _ = done.send(());
-        }).context("start launcher reporting worker")?;
-        Ok(Self { sender: Some(sender), drained, cancelled })
+        thread::Builder::new()
+            .spawn(move || {
+                work(receiver, cancel);
+                let _ = done.send(());
+            })
+            .context("start launcher reporting worker")?;
+        Ok(Self {
+            sender: Some(sender),
+            drained,
+            cancelled,
+        })
     }
 
     fn enqueue(&self, event: T) {
-        if let Some(sender) = &self.sender && sender.try_send(event).is_err() {
+        if let Some(sender) = &self.sender
+            && sender.try_send(event).is_err()
+        {
             eprintln!("Launcher reporting queue unavailable, dropping event");
         }
     }
@@ -206,10 +238,20 @@ pub struct Reporter {
 
 impl Reporter {
     pub fn new(notifications: Notifications, status: Status, version: &str) -> Result<Self> {
-        let Notifications { method, name, whitelist, discord, ntfy } = notifications;
+        let Notifications {
+            method,
+            name,
+            whitelist,
+            discord,
+            ntfy,
+        } = notifications;
         let channel = match method.as_str() {
-            "discord" => discord.filter(|cfg| !cfg.webhook.trim().is_empty()).map(Channel::Discord),
-            "ntfy" => ntfy.filter(|cfg| !cfg.topic.trim().is_empty()).map(Channel::Ntfy),
+            "discord" => discord
+                .filter(|cfg| !cfg.webhook.trim().is_empty())
+                .map(Channel::Discord),
+            "ntfy" => ntfy
+                .filter(|cfg| !cfg.topic.trim().is_empty())
+                .map(Channel::Ntfy),
             _ => None,
         };
         let notifications = if let Some(channel) = channel {
@@ -230,14 +272,26 @@ impl Reporter {
             None
         };
         let heartbeat = if status.enabled {
-            ensure!(status.interval > 0, "launcher status Interval must be positive");
-            ensure!(!status.endpoint.trim().is_empty(), "missing launcher status EndpointURL");
+            ensure!(
+                status.interval > 0,
+                "launcher status Interval must be positive"
+            );
+            ensure!(
+                !status.endpoint.trim().is_empty(),
+                "missing launcher status EndpointURL"
+            );
             let client = http_client()?;
-            Some(Worker::spawn(move |events, cancel| status.run(client, events, cancel))?)
+            Some(Worker::spawn(move |events, cancel| {
+                status.run(client, events, cancel)
+            })?)
         } else {
             None
         };
-        Ok(Self { whitelist, notifications, heartbeat })
+        Ok(Self {
+            whitelist,
+            notifications,
+            heartbeat,
+        })
     }
 
     pub fn event(&self, name: &str, message: &str) {
@@ -249,7 +303,9 @@ impl Reporter {
                 _ => (),
             }
         }
-        if let Some(worker) = &self.notifications && self.whitelist.iter().any(|event| event == name) {
+        if let Some(worker) = &self.notifications
+            && self.whitelist.iter().any(|event| event == name)
+        {
             worker.enqueue((name.to_owned(), message.to_owned()));
         }
     }
@@ -329,7 +385,11 @@ mod tests {
             reporter.event("start", "Server started!");
             for _ in 0..2 {
                 let request = server.receive();
-                assert!(request.line.starts_with("GET /heartbeat?token=fixture&status=up&msg="));
+                assert!(
+                    request
+                        .line
+                        .starts_with("GET /heartbeat?token=fixture&status=up&msg=")
+                );
             }
             reporter.event("shutdown", "Server shut down");
         }
