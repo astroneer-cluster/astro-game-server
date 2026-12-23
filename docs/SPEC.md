@@ -4,6 +4,8 @@ The repository builds the game runtime for Linux amd64 and arm64 from the local 
 
 The [Python launcher contract](python-launcher.md) covers the wheel, source entry points, and prepared build validation.
 
+The [Rust migration SPEC](rust-migration.md) defines the replacement launcher, the standalone Docker profile, and the staged cluster cutover.
+
 ## Compose and K3s
 
 - Retain the `/astrotux` working directory, `./venv`, `/opt/wine/bin/wine`, `/usr/local/bin/box64` on arm64, and the `python3 AstroTuxLauncher.py start` command. The launcher implementation lives under `src/astro_game_server/`.

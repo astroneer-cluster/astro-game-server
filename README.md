@@ -39,6 +39,8 @@ The Dockerfile pins the Wine base and DepotDownloader archives. `requirements.lo
 
 ## Launcher development
 
+Project development and verification rules are in [AGENTS.md](AGENTS.md). Use the [runtime verification skill](.agents/skills/astro-game-server-runtime/SKILL.md) for launcher, image, and deployment changes.
+
 Launcher source lives in `src/astro_game_server/`. The installed command is `astro-game-server`. The root `AstroTuxLauncher.py` script is the entry point used by the orchestrator and K3s. To check the launcher from a Linux checkout with Python 3.13:
 
 ```bash
@@ -50,6 +52,14 @@ python -m unittest discover -s tests -v
 astro-game-server --help
 python AstroTuxLauncher.py --help
 ```
+
+The first Rust migration increment checks a prepared Steam build locally. Run it from the repository with Rust 1.96:
+
+```bash
+cargo run --locked --bin astro-game-launcher -- preflight /path/to/dedicated-server
+```
+
+The command prints the version from a valid build. See the [Rust migration SPEC](docs/rust-migration.md) for standalone Docker and cluster cutover requirements.
 
 ## License
 

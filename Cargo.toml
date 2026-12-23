@@ -1,0 +1,11 @@
+[package]
+name = "astro-game-server"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "astro-game-launcher"
+path = "src/main.rs"

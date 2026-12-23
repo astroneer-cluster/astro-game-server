@@ -31,7 +31,7 @@ RUN --mount=type=bind,from=depot,source=/depot.zip,target=/tmp/depot.zip \
     && ln -s depotdownloader-dist/DepotDownloader libs/depotdownloader
 
 COPY LICENSE AstroTuxLauncher.py ./
-COPY src/ ./src/
+COPY src/astro_game_server/ ./src/astro_game_server/
 COPY --chmod=0755 docker/entrypoint.sh /entrypoint.sh
 EXPOSE 8777/udp
 ENTRYPOINT ["/entrypoint.sh"]
