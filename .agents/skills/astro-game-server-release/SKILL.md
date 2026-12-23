@@ -35,6 +35,6 @@ Select the run whose `headBranch` equals the tag. Use `gh run watch RUN_ID -R "$
 
 ## Publish notes
 
-Inspect changes since the previous release and merged PRs. Write Markdown in the user's language with the version, user-visible changes, upgrade or storage considerations, exact tagged and digest-pinned pull commands, platforms, source and workflow links, checks and known limitations. Distinguish simulated saves from live Steam play. Omit secrets.
+Inspect changes since the previous release and merged PRs. Write GitHub Release notes in English, even when the request is in Korean. Include the version, user-visible changes, upgrade or storage considerations, exact tagged and digest-pinned pull commands, platforms, source and workflow links, checks and known limitations in Markdown. Distinguish simulated saves from live Steam play. Omit secrets.
 
 Use `gh release create "$tag" -R "$repo" --verify-tag --title "Astroneer Game Server $tag" --notes-file "$notes"` with the prepared file. Add `--prerelease` for a prerelease. Preserve existing authored notes when resuming. Verify the published body and URL using `gh release view`. Record the release, digest, workflow and remaining gates in the issue and project. Return the release URL, image and pull result.
