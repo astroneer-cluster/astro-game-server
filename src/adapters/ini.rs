@@ -138,7 +138,9 @@ fn open_settings(directory: &Path) -> Result<(Ini, Ini)> {
         );
     }
     #[cfg(unix)]
-    let new_dirs: Vec<_> = directory.ancestors().take(2)
+    let new_dirs: Vec<_> = directory
+        .ancestors()
+        .take(2)
         .filter(|path| !path.as_os_str().is_empty() && !path.exists())
         .collect();
     let mut builder = fs::DirBuilder::new();
@@ -152,8 +154,8 @@ fn open_settings(directory: &Path) -> Result<(Ini, Ini)> {
     // Preserve inherited setgid and leave existing operator permissions alone.
     #[cfg(unix)]
     for path in new_dirs {
-        let mode=fs::metadata(path)?.permissions().mode();
-        fs::set_permissions(path,fs::Permissions::from_mode((mode & 0o2000) | 0o770))?;
+        let mode = fs::metadata(path)?.permissions().mode();
+        fs::set_permissions(path, fs::Permissions::from_mode((mode & 0o2000) | 0o770))?;
     }
     let engine = Ini::read(directory.join("Engine.ini"))?;
     let server = Ini::read(directory.join("AstroServerSettings.ini"))?;
