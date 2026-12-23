@@ -1,11 +1,51 @@
-use std::path::Path;
-use anyhow::Result;
+use std::{path::Path, process::Command, sync::atomic::AtomicBool, time::Duration};
+use anyhow::{Result,Context,ensure};
+use super::{process,validate_prepared_build};
 
 #[derive(Clone,Copy)]
 pub enum Mode { Prepared, Managed, Automatic, Install, Update }
 
-pub fn prepare(dir:&Path, mode: Mode, download: impl FnOnce()->Result<()>, latest:impl FnOnce()->Result<String>)->Result<String>{
-    todo!()
+pub fn download(tool:&Path, dir:&Path, stop:&AtomicBool)->Result<()> {
+    let mut command=Command::new(tool);
+    command.args(["-app","728470","-os","windows","-dir"]).arg(dir).arg("-validate");
+    process::run(&mut command,None,stop).context("Steam DepotDownloader")
+}
+
+pub fn latest_version()->Result<String>{
+    let response=reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(5)).build()?
+        .get("https://astroservercheck.joejoetv.de/api/stats")
+        .send()?.error_for_status()?.json::<serde_json::Value>()?;
+    Ok(response["stats"]["latestVersion"].as_str().context("missing latestVersion")?.to_owned())
+}
+
+fn components(version:&str)->Result<Vec<u64>>{
+    let mut parts=version.split('.').map(str::parse::<u64>).collect::<Result<Vec<_>,_>>()?;
+    ensure!(parts.len()>=2,"invalid version");
+    while parts.last()==Some(&0){parts.pop();}
+    Ok(parts)
+}
+
+pub fn prepare(dir:&Path, mode:Mode, download:impl FnOnce()->Result<()>, latest:impl FnOnce()->Result<String>)->Result<String>{
+    let installed=validate_prepared_build(dir);
+    match (mode,&installed) {
+        (Mode::Prepared,_) | (Mode::Managed,Ok(_))=>return Ok(installed?),
+        (Mode::Automatic|Mode::Update,Ok(local))=>{
+            if let (Ok(current),Ok(new))=(components(local),latest().and_then(|v|components(&v)))
+                && current>=new {
+                    return Ok(installed?);
+                }
+        }
+        _=>{}
+    }
+    if let Err(error)=download(){
+        if matches!(mode,Mode::Automatic) && installed.is_ok() && let Ok(version)=validate_prepared_build(dir){
+            eprintln!("Automatic update failed. Using the existing server build {version}.");
+            return Ok(version)
+        }
+        return Err(error)
+    }
+    validate_prepared_build(dir).context("Steam did not produce a complete dedicated server build")
 }
 
 #[cfg(test)]

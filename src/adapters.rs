@@ -63,3 +63,5 @@ pub mod network;
 pub mod notify;
 pub mod steam;
 pub mod ini;
+pub mod process;
+pub mod config;

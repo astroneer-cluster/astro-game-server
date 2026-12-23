@@ -1,34 +1,71 @@
-use std::{env, ffi::OsStr, path::Path, process::ExitCode};
+use std::{net::Ipv4Addr,path::PathBuf};
+use anyhow::Result;
+use clap::{Parser,Subcommand,Args,CommandFactory};
 
-const USAGE: &str = "Usage: astro-game-launcher preflight <install-dir>";
+use astro_game_server::{configure,launch,Operation,Options,validate_prepared_build};
 
-fn main() -> ExitCode {
-    let mut args = env::args_os().skip(1);
-    match (args.next().as_deref(), args.next(), args.next()) {
-        (None, None, None) => help(),
-        (Some(flag), None, None) if flag == OsStr::new("--help") || flag == OsStr::new("-h") => {
-            help()
-        }
-        (Some(command), Some(directory), None) if command == OsStr::new("preflight") => {
-            match astro_game_server::validate_prepared_build(Path::new(&directory)) {
-                Ok(version) => {
-                    println!("{version}");
-                    ExitCode::SUCCESS
-                }
-                Err(error) => {
-                    eprintln!("astro-game-launcher: {error}");
-                    ExitCode::FAILURE
-                }
-            }
-        }
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
-        }
-    }
+#[derive(Parser)]
+#[command(version, about="Run an Astroneer dedicated server under Wine")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    #[command(flatten)]
+    paths: Paths,
 }
 
-fn help() -> ExitCode {
-    println!("{USAGE}");
-    ExitCode::SUCCESS
+#[derive(Args)]
+struct Paths {
+    #[arg(short='c',long="config_path",alias="config-path",default_value="launcher.toml",global=true)]
+    config:PathBuf,
+    #[arg(short='p',long="astro_path",alias="astro-path",global=true)]
+    game:Option<PathBuf>,
+    #[arg(short='d',long="depotdl_exec",alias="depotdl-exec",default_value="libs/depotdownloader",global=true)]
+    depot:PathBuf,
+    #[arg(short='l',long="log_debug",alias="log-debug",global=true)]
+    debug:bool,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Print the version of a prepared build without modifying it.
+    Preflight { install_dir:PathBuf },
+    /// Set the advertised endpoint in the saved game configuration.
+    Configure {
+        #[arg(long)]
+        config_dir:PathBuf,
+        #[arg(long)]
+        public_ip:Ipv4Addr,
+        #[arg(long)]
+        public_port:u16,
+        #[arg(long)]
+        initialize_rcon:bool,
+    },
+    /// Generate launcher.toml if absent, otherwise validate it.
+    Genconfig,
+    /// Install or validate Steam app 728470.
+    Install,
+    /// Check for an update and install it if needed.
+    Update,
+    /// Start according to launcher.toml (prepared builds use AutoUpdateServer=false).
+    Start,
+    /// Install a missing build and start it, retaining installed builds by default.
+    Serve,
+}
+
+fn main()->Result<()> {
+    let Cli{command,paths}=Cli::parse();
+    let operation=match command {
+        None=>{Cli::command().print_help()?;return Ok(())}
+        Some(Command::Preflight{install_dir})=>{
+            println!("{}",validate_prepared_build(&install_dir)?);
+            return Ok(())
+        }
+        Some(Command::Configure{config_dir,public_ip,public_port,initialize_rcon})=>return configure(&config_dir,public_ip,public_port,initialize_rcon),
+        Some(Command::Genconfig)=>Operation::Generate,
+        Some(Command::Install)=>Operation::Install,
+        Some(Command::Update)=>Operation::Update,
+        Some(Command::Start)=>Operation::Start,
+        Some(Command::Serve)=>Operation::Serve,
+    };
+    launch(operation,Options{config:paths.config,game:paths.game,depot:paths.depot,debug:paths.debug})
 }

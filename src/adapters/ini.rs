@@ -1,6 +1,37 @@
-use std::{net::Ipv4Addr, path::Path};
+use std::{
+    fmt::Write as _,
+    fs,
+    io::{ErrorKind, Write as _},
+    net::Ipv4Addr,
+    path::{Path, PathBuf},
+};
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
+use tempfile::NamedTempFile;
+
+const SERVER: &str = "/Script/Astro.AstroServerSettings";
+const DRIVER: &str = "/Script/OnlineSubsystemUtils.IpNetDriver";
+const DEFAULTS: &[(&str, &str)] = &[
+    ("bLoadAutoSave", "True"),
+    ("MaxServerFramerate", "30.000000"),
+    ("MaxServerIdleFramerate", "3.000000"),
+    ("bWaitForPlayersBeforeShutdown", "False"),
+    ("ServerName", "Astroneer Dedicated Server"),
+    ("MaximumPlayerCount", "8"),
+    ("OwnerName", ""),
+    ("OwnerGuid", ""),
+    ("PlayerActivityTimeout", "0"),
+    ("ServerPassword", ""),
+    ("bDisableServerTravel", "False"),
+    ("DenyUnlistedPlayers", "False"),
+    ("AutoSaveGameInterval", "900"),
+    ("BackupSaveGamesInterval", "7200"),
+    ("ActiveSaveFileDescriptiveName", "SAVE_1"),
+    ("ServerAdvertisedName", ""),
+    ("HeartbeatInterval", "55"),
+];
 
 pub struct GameSettings {
     pub ip: Ipv4Addr,
@@ -10,23 +41,286 @@ pub struct GameSettings {
     pub password: String,
 }
 
-pub fn configure(
-    _directory: &Path,
-    _ip: Ipv4Addr,
-    _port: u16,
-    _initialize_rcon: bool,
-) -> Result<()> {
-    todo!()
+pub fn configure(directory: &Path, ip: Ipv4Addr, port: u16, initialize_rcon: bool) -> Result<()> {
+    validate_endpoint(ip, port)?;
+    let (mut engine, mut server) = open_settings(directory)?;
+    engine.set("URL", "Port", &port.to_string());
+    server.set(SERVER, "PublicIP", &ip.to_string());
+    if initialize_rcon {
+        server.set(SERVER, "ConsolePort", "1234");
+        server.password()?;
+    }
+    save_settings(engine, server)
 }
 
 pub fn initialize(
-    _directory: &Path,
-    _ip: Option<Ipv4Addr>,
-    _port: Option<u16>,
-    _disable_encryption: bool,
-    _lookup: impl FnOnce() -> Result<Ipv4Addr>,
+    directory: &Path,
+    ip: Option<Ipv4Addr>,
+    port: Option<u16>,
+    disable_encryption: bool,
+    lookup: impl FnOnce() -> Result<Ipv4Addr>,
 ) -> Result<GameSettings> {
-    todo!()
+    let (mut engine, mut server) = open_settings(directory)?;
+    let port = match port {
+        Some(port) => port,
+        None => engine.port("URL", "Port", 8777)?,
+    };
+    let console_port = server.port(SERVER, "ConsolePort", 1234)?;
+    let ip = match (ip, server.get(SERVER, "PublicIP")) {
+        (Some(ip), _) => ip,
+        (None, None | Some("")) => lookup().context("lookup game IPv4 address")?,
+        (None, Some(value)) => value.parse().context("invalid PublicIP in AstroServerSettings.ini")?,
+    };
+    validate_endpoint(ip, port)?;
+
+    engine.set("URL", "Port", &port.to_string());
+    engine.set("SystemSettings", "net.AllowEncryption", if disable_encryption { "False" } else { "True" });
+    engine.default_value(DRIVER, "MaxClientRate", "1000000");
+    engine.default_value(DRIVER, "MaxInternetClientRate", "1000000");
+    server.set(SERVER, "PublicIP", &ip.to_string());
+    server.set(SERVER, "VerbosePlayerProperties", "True");
+    server.set(SERVER, "ConsolePort", &console_port.to_string());
+    for &(key, value) in DEFAULTS {
+        server.default_value(SERVER, key, value);
+    }
+    let guid = match server.get(SERVER, "ServerGuid") {
+        None | Some("") => {
+            // The game and PlayFab share a UUID v4 written without separators.
+            let mut bytes = [0; 16];
+            getrandom::fill(&mut bytes).context("generate server GUID")?;
+            bytes[6] = (bytes[6] & 0x0f) | 0x40;
+            bytes[8] = (bytes[8] & 0x3f) | 0x80;
+            hex(&bytes)
+        }
+        Some(value) => value.to_owned(),
+    };
+    server.patch(SERVER, "ServerGuid", &guid, true);
+    let password = server.password()?;
+    save_settings(engine, server)?;
+    Ok(GameSettings { ip, port, guid, console_port, password })
+}
+
+fn validate_endpoint(ip: Ipv4Addr, port: u16) -> Result<()> {
+    ensure!(
+        !ip.is_unspecified() && !ip.is_multicast() && !ip.is_broadcast(),
+        "expected a unicast game IPv4 address"
+    );
+    ensure!(port != 0, "invalid game UDP port");
+    Ok(())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(&mut text, "{byte:02x}").expect("writing to a string");
+    }
+    text
+}
+
+fn open_settings(directory: &Path) -> Result<(Ini, Ini)> {
+    for path in directory.ancestors().take(2) {
+        ensure!(!path.is_symlink(), "unsafe settings directory {}", path.display());
+    }
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    builder.mode(0o770);
+    builder.recursive(true).create(directory)
+        .with_context(|| format!("create settings directory {}", directory.display()))?;
+    let engine = Ini::read(directory.join("Engine.ini"))?;
+    let server = Ini::read(directory.join("AstroServerSettings.ini"))?;
+    Ok((engine, server))
+}
+
+// Finish validating, encoding and staging both files before replacing either one.
+fn save_settings(engine: Ini, server: Ini) -> Result<()> {
+    let staged = [engine.stage()?, server.stage()?];
+    for (file, path) in staged.into_iter().flatten() {
+        file.persist(&path).with_context(|| format!("replace {}", path.display()))?;
+    }
+    Ok(())
+}
+
+struct Ini {
+    path: PathBuf,
+    original: Vec<u8>,
+    text: String,
+    #[cfg(unix)]
+    mode: u32,
+}
+
+impl Ini {
+    fn read(path: PathBuf) -> Result<Self> {
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(meta) => {
+                ensure!(meta.is_file(), "{} must be a regular file", path.display());
+                Some(meta)
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            Err(error) => return Err(error).with_context(|| format!("inspect {}", path.display())),
+        };
+        let original = if metadata.is_some() {
+            fs::read(&path).with_context(|| format!("read {}", path.display()))?
+        } else {
+            Vec::new()
+        };
+        let text = decode(&original).with_context(|| format!("decode {}", path.display()))?;
+        Ok(Self {
+            path,
+            original,
+            text,
+            #[cfg(unix)]
+            mode: metadata.map_or(0o660, |meta| meta.permissions().mode() & 0o777),
+        })
+    }
+
+    fn stage(self) -> Result<Option<(NamedTempFile, PathBuf)>> {
+        let bytes = encode(&self.original, &self.text);
+        if self.original == bytes {
+            return Ok(None);
+        }
+        let mut file = NamedTempFile::new_in(self.path.parent().expect("INI directory"))
+            .with_context(|| format!("stage {}", self.path.display()))?;
+        file.write_all(&bytes).with_context(|| format!("write {}", self.path.display()))?;
+        #[cfg(unix)]
+        file.as_file().set_permissions(fs::Permissions::from_mode(self.mode))
+            .with_context(|| format!("set permissions for {}", self.path.display()))?;
+        file.as_file().sync_all().with_context(|| format!("sync {}", self.path.display()))?;
+        Ok(Some((file, self.path)))
+    }
+
+    fn get(&self, section: &str, key: &str) -> Option<&str> {
+        let mut inside = false;
+        let mut found = None;
+        for line in self.text.lines() {
+            if let Some(name) = header(line) {
+                inside = name.eq_ignore_ascii_case(section);
+            } else if inside && let Some(value) = assignment(line, key) {
+                found = Some(value);
+            }
+        }
+        found
+    }
+
+    fn port(&self, section: &str, key: &str, fallback: u16) -> Result<u16> {
+        let Some(value) = self.get(section, key) else {
+            return Ok(fallback);
+        };
+        value.parse::<u16>().ok().filter(|&port| port != 0)
+            .with_context(|| format!("invalid {key} in {}", self.path.display()))
+    }
+
+    fn default_value(&mut self, section: &str, key: &str, value: &str) {
+        if self.get(section, key).is_none() {
+            self.set(section, key, value);
+        }
+    }
+
+    fn password(&mut self) -> Result<String> {
+        let password = match self.get(SERVER, "ConsolePassword") {
+            Some(value) if !value.is_empty() => value.to_owned(),
+            _ => {
+                let mut bytes = [0; 24];
+                getrandom::fill(&mut bytes).context("generate RCON password")?;
+                hex(&bytes)
+            }
+        };
+        ensure!(!password.chars().any(char::is_control), "invalid ConsolePassword");
+        self.patch(SERVER, "ConsolePassword", &password, true);
+        Ok(password)
+    }
+
+    fn set(&mut self, section: &str, key: &str, value: &str) {
+        self.patch(section, key, value, false);
+    }
+
+    // Unreal INIs can repeat both sections and keys. Keep the original lines of
+    // unrelated entries, including repeated player records and path lists.
+    fn patch(&mut self, section: &str, key: &str, value: &str, preserve: bool) {
+        let newline = if self.text.contains("\r\n") { "\r\n" } else { "\n" };
+        let mut output = String::with_capacity(self.text.len());
+        let mut inside = false;
+        let mut seen_section = false;
+        let mut seen_key = false;
+        let entry = format!("{key}={value}");
+        for line in self.text.split_inclusive('\n') {
+            if let Some(name) = header(line) {
+                if inside && !seen_key {
+                    append(&mut output, &entry, newline);
+                }
+                inside = name.eq_ignore_ascii_case(section);
+                seen_section |= inside;
+                seen_key = false;
+            } else if inside && let Some(old) = assignment(line, key) {
+                seen_key = true;
+                if !preserve || old.is_empty() {
+                    let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+                    output.push_str(&line[..indent]);
+                    output.push_str(&entry);
+                    output.push_str(&line[line.trim_end_matches(['\r', '\n']).len()..]);
+                    continue;
+                }
+            }
+            output.push_str(line);
+        }
+        if !seen_section {
+            append(&mut output, &format!("[{section}]"), newline);
+        }
+        if !seen_section || (inside && !seen_key) {
+            append(&mut output, &entry, newline);
+        }
+        self.text = output;
+    }
+}
+
+fn append(text: &mut String, line: &str, newline: &str) {
+    if !text.is_empty() && !text.ends_with(['\r', '\n']) {
+        text.push_str(newline);
+    }
+    text.push_str(line);
+    text.push_str(newline);
+}
+
+fn header(line: &str) -> Option<&str> {
+    let (name, suffix) = line.trim().strip_prefix('[')?.split_once(']')?;
+    let suffix = suffix.trim_start();
+    (!name.is_empty() && !name.contains('[') && (suffix.is_empty() || suffix.starts_with([';', '#'])))
+        .then_some(name)
+}
+
+fn assignment<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let (name, value) = line.split_once('=')?;
+    if !name.trim_matches([' ', '\t']).eq_ignore_ascii_case(key) {
+        return None;
+    }
+    let value = value.trim();
+    Some(value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value))
+}
+
+fn decode(bytes: &[u8]) -> Result<String> {
+    let endian = match bytes {
+        [0xff, 0xfe, ..] => u16::from_le_bytes,
+        [0xfe, 0xff, ..] => u16::from_be_bytes,
+        _ => {
+            let body = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+            return Ok(std::str::from_utf8(body)?.to_owned());
+        }
+    };
+    let (pairs, tail) = bytes[2..].as_chunks::<2>();
+    ensure!(tail.is_empty(), "incomplete UTF-16 code unit");
+    let units: Vec<_> = pairs.iter().copied().map(endian).collect();
+    Ok(String::from_utf16(&units)?)
+}
+
+fn encode(original: &[u8], text: &str) -> Vec<u8> {
+    let endian = match original {
+        [0xff, 0xfe, ..] => u16::to_le_bytes,
+        [0xfe, 0xff, ..] => u16::to_be_bytes,
+        [0xef, 0xbb, 0xbf, ..] => return [&original[..3], text.as_bytes()].concat(),
+        _ => return text.as_bytes().to_owned(),
+    };
+    let mut bytes = original[..2].to_owned();
+    bytes.extend(text.encode_utf16().flat_map(endian));
+    bytes
 }
 
 #[cfg(test)]

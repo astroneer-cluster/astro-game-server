@@ -1,0 +1,99 @@
+use std::{
+    path::{Path,PathBuf},
+    process::{Child, Command,Stdio,ExitStatus},
+    sync::atomic::{AtomicBool,Ordering},
+    thread,
+    time::{Duration,Instant},
+};
+
+use anyhow::{Context,Result,bail,ensure};
+use super::config::Config;
+
+pub const TICK:Duration=Duration::from_millis(100);
+
+pub fn run(command:&mut Command,timeout:Option<Duration>,stop:&AtomicBool)->Result<()> {
+    ensure!(!stop.load(Ordering::Relaxed),"cancelled");
+    let mut child=command.stdin(Stdio::null()).spawn()?;
+    let started=Instant::now();
+    loop {
+        if let Some(status)=child.try_wait()?{
+            ensure!(status.success(),"process exited with {status}");
+            return Ok(())
+        }
+        let expired=timeout.is_some_and(|limit|started.elapsed()>=limit);
+        if expired || stop.load(Ordering::Relaxed) {
+            let _=child.kill();
+            child.wait()?;
+            bail!(if expired {"timeout"} else {"cancelled"});
+        }
+        thread::sleep(TICK);
+    }
+}
+
+pub struct Wine {
+    wine:PathBuf,
+    wrapper:Option<PathBuf>,
+    prefix:PathBuf,
+    game:PathBuf,
+}
+
+fn executable(path:&Path)->Result<PathBuf> {
+    if path.components().count()>1 {Ok(std::path::absolute(path)?)} else {Ok(path.to_owned())}
+}
+
+impl Wine {
+    pub fn new(config:&Config)->Result<Self>{
+        let wine=if config.override_wine_path.as_os_str().is_empty(){
+            if Path::new("/opt/wine/bin/wine").is_file(){"/opt/wine/bin/wine".into()}else{"wine".into()}
+        }else{executable(&config.override_wine_path)?};
+        let wrapper=if !config.wrapper_path.as_os_str().is_empty(){
+            Some(executable(&config.wrapper_path)?)
+        }else if cfg!(target_arch="aarch64") && wine==Path::new("/opt/wine/bin/wine") {
+            Some("/usr/local/bin/box64".into())
+        }else{None};
+        Ok(Self{wine,wrapper,prefix:std::path::absolute(&config.wine_prefix_path)?,game:config.astro_server_path.clone()})
+    }
+
+    fn command(&self,program:&Path)->Command{
+        let mut command=if let Some(wrapper)=&self.wrapper{
+            let mut cmd=Command::new(wrapper);
+            cmd.arg(program);
+            cmd
+        }else{Command::new(program)};
+        command.current_dir(&self.game).env_remove("DISPLAY").env("WINEPREFIX",&self.prefix)
+            .env("WINEDEBUG","-all").stdin(Stdio::null());
+        command
+    }
+
+    pub fn boot(&self,timeout:u64,stop:&AtomicBool)->Result<()> {
+        let mut command=self.command(&self.wine);
+        run(command.arg("wineboot"),Some(Duration::from_secs(timeout)),stop).context("wineboot")
+    }
+
+    pub fn start(&self)->Result<Game<'_>>{
+        let child=self.command(&self.wine).arg(self.game.join("AstroServer.exe")).arg("-log").spawn().context("start game under Wine")?;
+        Ok(Game{wine:self,child})
+    }
+}
+
+pub struct Game<'a>{
+    wine:&'a Wine,
+    child:Child,
+}
+
+impl Game<'_> {
+    pub fn status(&mut self)->Result<Option<ExitStatus>>{
+        Ok(self.child.try_wait()?)
+    }
+}
+
+// If supervision failed, clean up only the Wine prefix owned by this instance.
+impl Drop for Game<'_>{
+    fn drop(&mut self){
+        if matches!(self.child.try_wait(),Ok(Some(_))) {return;}
+        let mut server=self.wine.command(&self.wine.wine.with_file_name("wineserver"));
+        let _=run(server.args(["-k","-w"]),Some(Duration::from_secs(4)),&AtomicBool::new(false));
+        let _=self.child.kill();
+        let _=self.child.wait();
+    }
+}
