@@ -117,3 +117,43 @@ exit 5"#);
     assert!(fs::read_to_string(dir.join("Engine.ini")).unwrap().contains("Port=27001"));
     assert!(fs::read_to_string(dir.join("AstroServerSettings.ini")).unwrap().contains("PublicIP=192.0.2.14"));
 }
+
+#[test]
+fn termination_cancels_a_running_download_and_reaps_the_child() {
+    use std::{time::{Instant,Duration},thread};
+    let tmp=tempfile::tempdir().unwrap();
+    let root=tmp.path();
+    let tool=root.join("installer");
+    executable(&tool,"echo $$ > child.pid\nexec sleep 30");
+    let mut child = cli(root).args(["install","-d"]).arg(&tool).spawn().unwrap();
+    let deadline=Instant::now()+Duration::from_secs(5);
+    while !root.join("child.pid").exists(){
+        assert!(child.try_wait().unwrap().is_none(),"installer never started");
+        assert!(Instant::now()<deadline);
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(Command::new("kill").arg("-TERM").arg(child.id().to_string()).status().unwrap().success());
+    while child.try_wait().unwrap().is_none() {
+        assert!(Instant::now()<deadline,"shutdown timeout");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let pid=fs::read_to_string(root.join("child.pid")).unwrap();
+    assert!(!Path::new("/proc").join(pid.trim()).exists());
+}
+
+#[test]
+fn stops_wineboot_at_the_configured_deadline() {
+    let tmp=tempfile::tempdir().unwrap();
+    let root=tmp.path();
+    fs::write(root.join("launcher.toml"),"[launcher]\nAutoUpdateServer=false\nOverrideWinePath='./wine'\nWineBootTimeout=1\n").unwrap();
+    let build=root.join("AstroneerServer");
+    fs::create_dir(&build).unwrap();
+    fs::write(build.join("AstroServer.exe"),"fixture").unwrap();
+    fs::write(build.join("build.version"),"1.47.12.0\n").unwrap();
+    executable(&root.join("wine"),"exec sleep 20");
+    let start=std::time::Instant::now();
+    let out=cli(root).env("ASTRO_PUBLIC_IP","192.0.2.14").arg("start").output().unwrap();
+    assert_eq!(out.status.code(),Some(1),"{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("timeout"),"{out:?}");
+    assert!(start.elapsed().as_secs()<5);
+}
