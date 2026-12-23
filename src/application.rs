@@ -69,14 +69,29 @@ pub fn launch(operation: Operation, options: Options) -> Result<()> {
         _ => Mode::Prepared,
     };
     let dir = &config.astro_server_path;
-    let version = steam::prepare(
-        dir,
-        mode,
-        || steam::download(&options.depot, dir, &stop),
-        steam::latest_version,
-    )?;
+    let prepare = || {
+        steam::prepare(
+            dir,
+            mode,
+            || steam::download(&options.depot, dir, &stop),
+            steam::latest_version,
+        )
+    };
+    if matches!(mode, Mode::Install | Mode::Update) {
+        println!("Astroneer dedicated server {}", prepare()?);
+        return Ok(());
+    }
+    // Invalid prepared builds must fail without even creating a prefix.
+    // Other start modes may update Steam files, so reserve before preparing.
+    let (mut wine, version) = if matches!(mode, Mode::Prepared) {
+        let version = prepare()?;
+        (Wine::reserve(&config)?, version)
+    } else {
+        let wine = Wine::reserve(&config)?;
+        (wine, prepare()?)
+    };
     println!("Astroneer dedicated server {version}");
-    if stop.load(Ordering::Relaxed) || matches!(mode, Mode::Install | Mode::Update) {
+    if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
     let ip = match variable("ASTRO_PUBLIC_IP")?.as_deref() {
@@ -99,7 +114,6 @@ pub fn launch(operation: Operation, options: Options) -> Result<()> {
         config.disable_encryption,
         network::public_ip,
     )?;
-    let mut wine = Wine::new(&config)?;
     wine.boot(config.wine_boot_timeout, &stop)?;
     supervise(config, wine, settings, version, &stop)
 }

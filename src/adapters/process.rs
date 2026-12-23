@@ -35,7 +35,8 @@ pub struct Wine {
     wrapper: Option<PathBuf>,
     prefix: PathBuf,
     game: PathBuf,
-    prefix_lock: Option<std::fs::File>,
+    _prefix_lock: std::fs::File,
+    cleanup: bool,
 }
 
 fn executable(path: &Path) -> Result<PathBuf> {
@@ -47,7 +48,14 @@ fn executable(path: &Path) -> Result<PathBuf> {
 }
 
 impl Wine {
-    pub fn new(config: &Config) -> Result<Self> {
+    pub fn reserve(config: &Config) -> Result<Self> {
+        let prefix = std::path::absolute(&config.wine_prefix_path)?;
+        std::fs::create_dir_all(&prefix).context("create Wine prefix")?;
+        let lock = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(prefix.join(".astro-game-launcher.lock"))?;
+        lock.try_lock().context("lock Wine prefix")?;
         let wine = if config.override_wine_path.as_os_str().is_empty() {
             if Path::new("/opt/wine/bin/wine").is_file() {
                 "/opt/wine/bin/wine".into()
@@ -67,9 +75,10 @@ impl Wine {
         Ok(Self {
             wine,
             wrapper,
-            prefix: std::path::absolute(&config.wine_prefix_path)?,
+            prefix,
             game: config.astro_server_path.clone(),
-            prefix_lock: None,
+            _prefix_lock: lock,
+            cleanup: false,
         })
     }
 
@@ -92,13 +101,7 @@ impl Wine {
 
     pub fn boot(&mut self, timeout: u64, stop: &AtomicBool) -> Result<()> {
         ensure!(!stop.load(Ordering::Relaxed), "cancelled");
-        std::fs::create_dir_all(&self.prefix).context("create Wine prefix")?;
-        let lock = std::fs::File::options()
-            .create(true)
-            .append(true)
-            .open(self.prefix.join(".astro-game-launcher.lock"))?;
-        lock.try_lock().context("lock Wine prefix")?;
-        self.prefix_lock = Some(lock);
+        self.cleanup = true;
         let mut command = self.command(&self.wine);
         run(
             command.arg("wineboot"),
@@ -109,7 +112,7 @@ impl Wine {
     }
 
     pub fn finish(&mut self) {
-        self.prefix_lock = None;
+        self.cleanup = false;
     }
 
     pub fn start(&self) -> Result<Game> {
@@ -147,7 +150,7 @@ impl Drop for Game {
 // spawned. Keep cleanup armed through every early return from startup.
 impl Drop for Wine {
     fn drop(&mut self) {
-        if self.prefix_lock.is_none() {
+        if !self.cleanup {
             return;
         }
         let mut server = self.command(&self.wine.with_file_name("wineserver"));

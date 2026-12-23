@@ -325,7 +325,10 @@ fn busy_prefix_is_not_booted_or_killed() {
     assert!(!output.status.success());
     assert!(!build.join("booted").exists());
     assert!(!build.join("killed").exists());
-    assert!(!build.join("Astro").exists(), "busy start changed the game settings");
+    assert!(
+        !build.join("Astro").exists(),
+        "busy start changed the game settings"
+    );
 }
 
 #[test]
