@@ -13,7 +13,10 @@ pub fn validate_prepared_build(directory: &Path) -> io::Result<String> {
     let executable = directory.join("AstroServer.exe");
     let metadata = fs::metadata(&executable).map_err(|error| at_path(&executable, error))?;
     if !metadata.is_file() || metadata.len() == 0 {
-        return Err(invalid_artifact(&executable, "expected a nonempty regular file"));
+        return Err(invalid_artifact(
+            &executable,
+            "expected a nonempty regular file",
+        ));
     }
 
     let version_path = directory.join("build.version");
@@ -28,7 +31,10 @@ pub fn validate_prepared_build(directory: &Path) -> io::Result<String> {
         .read_until(b'\n', &mut first_line)
         .map_err(|error| at_path(&version_path, error))?;
     if first_line.len() > MAX_VERSION_LINE {
-        return Err(invalid_artifact(&version_path, "first line exceeds 4096 bytes"));
+        return Err(invalid_artifact(
+            &version_path,
+            "first line exceeds 4096 bytes",
+        ));
     }
 
     let text = std::str::from_utf8(&first_line)

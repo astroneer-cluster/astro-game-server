@@ -12,6 +12,8 @@ pub(crate) fn build_version(first_line: &str) -> Option<&str> {
     [first, second]
         .into_iter()
         .chain(components)
-        .all(|component| !component.is_empty() && component.bytes().all(|byte| byte.is_ascii_digit()))
+        .all(|component| {
+            !component.is_empty() && component.bytes().all(|byte| byte.is_ascii_digit())
+        })
         .then_some(version)
 }

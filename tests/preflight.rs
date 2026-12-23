@@ -14,14 +14,14 @@ impl Fixture {
     fn new() -> Self {
         loop {
             let id = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-            let directory = env::temp_dir().join(format!(
-                "astro preflight {} {id}",
-                process::id()
-            ));
+            let directory = env::temp_dir().join(format!("astro preflight {} {id}", process::id()));
             match fs::create_dir(&directory) {
                 Ok(()) => return Self(directory),
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("could not create fixture at {}: {error}", directory.display()),
+                Err(error) => panic!(
+                    "could not create fixture at {}: {error}",
+                    directory.display()
+                ),
             }
         }
     }
@@ -64,7 +64,10 @@ fn reports_prepared_steam_version_and_leaves_build_unchanged() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, b"1.47.12.0\n");
     assert!(output.stderr.is_empty());
-    assert_eq!(fs::read(fixture.0.join("AstroServer.exe")).unwrap(), executable);
+    assert_eq!(
+        fs::read(fixture.0.join("AstroServer.exe")).unwrap(),
+        executable
+    );
     assert_eq!(fs::read(fixture.0.join("build.version")).unwrap(), version);
     assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
 }
