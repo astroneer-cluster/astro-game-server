@@ -28,3 +28,12 @@ Both modes use the same game image. Build and smoke test it on native Linux `amd
 - Print only the version followed by a newline on success. On a build failure, print a diagnostic naming the affected path to stderr and exit 1. On command usage errors, print usage to stderr and exit 2. Help prints usage and exits 0.
 - Read the supplied files without creating or modifying files, launching Wine, invoking Steam, or contacting PlayFab. The Python launcher and current deployment image continue to serve production during this increment.
 - CI runs `cargo fmt --check`, `cargo test --locked`, and `cargo clippy --all-targets --locked -- -D warnings` on native Linux `amd64` and `arm64`. A passing preflight validates metadata and executable presence. Game startup and persistence are verified in later increments.
+
+## Rust candidate for issue #5
+
+The new source and Docker candidate can replace the in-tree Python implementation independently of production rollout. Existing Compose and Kubernetes consumers use the previous immutable upstream image. Keep that fallback available until a new revision passes acceptance under cluster issue #49. No existing registration or live data is modified by building the candidate.
+
+- Keep `preflight`, `genconfig`, `install`, `update`, `start` and the short and long path options. Explicit `start` with automatic updates disabled must reject an incomplete preparation before writing game configuration. Default Docker `serve` installs a missing build. Validate every download before launching.
+- Accept cluster initialization through `configure --config-dir DIR --public-ip IPv4 --public-port PORT [--initialize-rcon]`. Preserve repeated player records, secrets, unknown INI settings, encoding and file permissions. Standalone uses `ASTRO_PUBLIC_IP` and `ASTRO_PORT` with a default of 8777. Generate persistent server identity and private RCON credentials on first use.
+- Run the launcher directly as PID 1. Handle SIGINT and SIGTERM with a bounded RCON shutdown and Wine cleanup. Test readiness against new PlayFab lobby IDs, test local RCON commands, configuration and opt-in notifications against disposable doubles. Never print passwords, tokens or webhook URLs.
+- Verify the Rust binary with both native Linux workflows, Docker Compose rendering, isolated volume recreation and a read-only build with writable Saved. Keep live Steam entry, gameplay recovery, checker integration and digest publication as separate release gates under #5, #1 and the orchestrator's #14.
