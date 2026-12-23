@@ -27,17 +27,21 @@ pub fn validate_prepared_build(directory: &Path) -> io::Result<String> {
     let file = File::open(&version_path).map_err(|error| at_path(&version_path, error))?;
     let mut first_line = Vec::new();
     BufReader::new(file)
-        .take((MAX_VERSION_LINE + 1) as u64)
+        .take((MAX_VERSION_LINE + b"\r\n".len() + 1) as u64)
         .read_until(b'\n', &mut first_line)
         .map_err(|error| at_path(&version_path, error))?;
-    if first_line.len() > MAX_VERSION_LINE {
+    let line = first_line
+        .strip_suffix(b"\r\n")
+        .or_else(|| first_line.strip_suffix(b"\n"))
+        .unwrap_or(&first_line);
+    if line.len() > MAX_VERSION_LINE {
         return Err(invalid_artifact(
             &version_path,
             "first line exceeds 4096 bytes",
         ));
     }
 
-    let text = std::str::from_utf8(&first_line)
+    let text = std::str::from_utf8(line)
         .map_err(|_| invalid_artifact(&version_path, "first line is not UTF-8"))?;
     build_version(text)
         .map(str::to_owned)

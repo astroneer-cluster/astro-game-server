@@ -113,6 +113,21 @@ fn rejects_oversized_first_version_line() {
 }
 
 #[test]
+fn version_line_limit_excludes_the_line_end() {
+    let fixture = Fixture::new();
+    for ending in [b"".as_slice(), b"\n", b"\r\n"] {
+        let mut metadata = b"1.47.12.0-".to_vec();
+        metadata.resize(4096, b'x');
+        metadata.extend_from_slice(ending);
+        fixture.build(b"fixture", &metadata);
+
+        let output = fixture.preflight();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, b"1.47.12.0\n");
+    }
+}
+
+#[test]
 fn displays_help_and_reports_usage_errors() {
     let help = launcher().arg("--help").output().unwrap();
     assert!(help.status.success());
