@@ -58,3 +58,4 @@ fn invalid_artifact(path: &Path, reason: &str) -> io::Error {
         format!("{}: {reason}", path.display()),
     )
 }
+pub mod rcon;
