@@ -325,4 +325,19 @@ fn busy_prefix_is_not_booted_or_killed() {
     assert!(!output.status.success());
     assert!(!build.join("booted").exists());
     assert!(!build.join("killed").exists());
+    assert!(!build.join("Astro").exists(), "busy start changed the game settings");
+}
+
+#[test]
+fn busy_managed_start_cannot_download_over_a_live_build() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("winepfx")).unwrap();
+    let lock = fs::File::create(root.join("winepfx/.astro-game-launcher.lock")).unwrap();
+    lock.lock().unwrap();
+    let tool = root.join("installer");
+    executable(&tool, "touch attempted; exit 1");
+    let output = cli(root).args(["serve", "-d"]).arg(tool).output().unwrap();
+    assert!(!output.status.success());
+    assert!(!root.join("attempted").exists());
 }
