@@ -255,3 +255,13 @@ fn stops_wineboot_at_the_configured_deadline() {
     );
     assert!(start.elapsed().as_secs() < 5);
 }
+
+#[test]
+fn default_launcher_keeps_steam_encryption_enabled() {
+    let tmp=tempfile::tempdir().unwrap();
+    let out=cli(tmp.path()).arg("genconfig").output().unwrap();
+    assert!(out.status.success());
+    let doc=fs::read_to_string(tmp.path().join("launcher.toml")).unwrap();
+    let table:toml::Table=toml::from_str(&doc).unwrap();
+    assert_eq!(table["launcher"]["DisableEncryption"].as_bool(),Some(false));
+}
