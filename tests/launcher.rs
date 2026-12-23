@@ -301,19 +301,27 @@ fn default_launcher_keeps_steam_encryption_enabled() {
 
 #[test]
 fn busy_prefix_is_not_booted_or_killed() {
-    let tmp=tempfile::tempdir().unwrap();
-    let root=tmp.path();
-    fs::write(root.join("launcher.toml"),"[launcher]\nAutoUpdateServer=false\nOverrideWinePath='./wine'\n").unwrap();
-    let build=root.join("AstroneerServer");
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::write(
+        root.join("launcher.toml"),
+        "[launcher]\nAutoUpdateServer=false\nOverrideWinePath='./wine'\n",
+    )
+    .unwrap();
+    let build = root.join("AstroneerServer");
     fs::create_dir(&build).unwrap();
-    fs::write(build.join("AstroServer.exe"),"fixture").unwrap();
-    fs::write(build.join("build.version"),"1.47.12.0\n").unwrap();
+    fs::write(build.join("AstroServer.exe"), "fixture").unwrap();
+    fs::write(build.join("build.version"), "1.47.12.0\n").unwrap();
     fs::create_dir(root.join("winepfx")).unwrap();
-    let lock=fs::File::create(root.join("winepfx/.astro-game-launcher.lock")).unwrap();
+    let lock = fs::File::create(root.join("winepfx/.astro-game-launcher.lock")).unwrap();
     lock.lock().unwrap();
-    executable(&root.join("wine"),"touch booted; exit 1");
-    executable(&root.join("wineserver"),"touch killed");
-    let output=cli(root).env("ASTRO_PUBLIC_IP","192.0.2.14").arg("start").output().unwrap();
+    executable(&root.join("wine"), "touch booted; exit 1");
+    executable(&root.join("wineserver"), "touch killed");
+    let output = cli(root)
+        .env("ASTRO_PUBLIC_IP", "192.0.2.14")
+        .arg("start")
+        .output()
+        .unwrap();
     assert!(!output.status.success());
     assert!(!build.join("booted").exists());
     assert!(!build.join("killed").exists());

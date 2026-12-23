@@ -147,13 +147,15 @@ fn supervise(
         status_interval: Duration::from_secs_f64(config.server_status_interval),
     };
     runtime.log(&format!("Starting Astroneer {version} on {ip}:{port}"));
-    let session = network::PlayFab::prepare(&guid, ip, port,stop)?;
+    let session = network::PlayFab::prepare(&guid, ip, port, stop)?;
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
     let mut game = wine.start()?;
     let result = runtime.monitor(&mut game, stop, &session);
-    if result.is_err() {
+    if result.is_ok() {
+        wine.finish();
+    } else {
         runtime.event("crash", "Dedicated server exited unexpectedly");
     }
     result

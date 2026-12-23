@@ -35,7 +35,7 @@ pub struct Wine {
     wrapper: Option<PathBuf>,
     prefix: PathBuf,
     game: PathBuf,
-    active: bool,
+    prefix_lock: Option<std::fs::File>,
 }
 
 fn executable(path: &Path) -> Result<PathBuf> {
@@ -69,7 +69,7 @@ impl Wine {
             wrapper,
             prefix: std::path::absolute(&config.wine_prefix_path)?,
             game: config.astro_server_path.clone(),
-            active: false,
+            prefix_lock: None,
         })
     }
 
@@ -91,8 +91,14 @@ impl Wine {
     }
 
     pub fn boot(&mut self, timeout: u64, stop: &AtomicBool) -> Result<()> {
-        ensure!(!stop.load(Ordering::Relaxed),"cancelled");
-        self.active=true;
+        ensure!(!stop.load(Ordering::Relaxed), "cancelled");
+        std::fs::create_dir_all(&self.prefix).context("create Wine prefix")?;
+        let lock = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(self.prefix.join(".astro-game-launcher.lock"))?;
+        lock.try_lock().context("lock Wine prefix")?;
+        self.prefix_lock = Some(lock);
         let mut command = self.command(&self.wine);
         run(
             command.arg("wineboot"),
@@ -102,7 +108,11 @@ impl Wine {
         .context("wineboot")
     }
 
-    pub fn start(&mut self) -> Result<Game> {
+    pub fn finish(&mut self) {
+        self.prefix_lock = None;
+    }
+
+    pub fn start(&self) -> Result<Game> {
         let child = self
             .command(&self.wine)
             .arg(self.game.join("AstroServer.exe"))
@@ -137,8 +147,14 @@ impl Drop for Game {
 // spawned. Keep cleanup armed through every early return from startup.
 impl Drop for Wine {
     fn drop(&mut self) {
-        if !self.active { return; }
-        let mut server=self.command(&self.wine.with_file_name("wineserver"));
-        let _=run(server.args(["-k","-w"]),Some(Duration::from_secs(4)),&AtomicBool::new(false));
+        if self.prefix_lock.is_none() {
+            return;
+        }
+        let mut server = self.command(&self.wine.with_file_name("wineserver"));
+        let _ = run(
+            server.args(["-k", "-w"]),
+            Some(Duration::from_secs(4)),
+            &AtomicBool::new(false),
+        );
     }
 }

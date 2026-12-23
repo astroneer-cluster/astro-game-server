@@ -267,8 +267,13 @@ impl Ini {
             !password.chars().any(char::is_control),
             "invalid ConsolePassword"
         );
-        ensure!(password.is_ascii() || self.original.starts_with(&[0xff,0xfe]) || self.original.starts_with(&[0xfe,0xff]) || std::str::from_utf8(&self.original).is_ok(),
-            "non-ASCII legacy RCON credentials require UTF-8 or BOM-marked UTF-16 settings");
+        ensure!(
+            password.is_ascii()
+                || self.original.starts_with(&[0xff, 0xfe])
+                || self.original.starts_with(&[0xfe, 0xff])
+                || std::str::from_utf8(&self.original).is_ok(),
+            "non-ASCII legacy RCON credentials require UTF-8 or BOM-marked UTF-16 settings"
+        );
         self.patch(SERVER, "ConsolePassword", &password, true);
         Ok(password)
     }
@@ -355,15 +360,20 @@ fn decode(bytes: &[u8]) -> Result<String> {
     let endian = match bytes {
         [0xff, 0xfe, ..] => u16::from_le_bytes,
         [0xfe, 0xff, ..] => u16::from_be_bytes,
-        [0xef,0xbb,0xbf,..]=>return Ok(std::str::from_utf8(&bytes[3..])?.to_owned()),
+        [0xef, 0xbb, 0xbf, ..] => return Ok(std::str::from_utf8(&bytes[3..])?.to_owned()),
         _ => {
-            if let Ok(text)=std::str::from_utf8(bytes){return Ok(text.to_owned())}
+            if let Ok(text) = std::str::from_utf8(bytes) {
+                return Ok(text.to_owned());
+            }
             // Windows code pages share the ASCII section/key syntax. Map the
             // other bytes one-to-one, so editing endpoints never guesses an
             // operator's code page or transcodes player names.
-            let opaque:String=bytes.iter().copied().map(char::from).collect();
-            ensure!(!bytes.contains(&0) && opaque.lines().any(|line|header(line).is_some()),"invalid legacy INI");
-            return Ok(opaque)
+            let opaque: String = bytes.iter().copied().map(char::from).collect();
+            ensure!(
+                !bytes.contains(&0) && opaque.lines().any(|line| header(line).is_some()),
+                "invalid legacy INI"
+            );
+            return Ok(opaque);
         }
     };
     let (pairs, tail) = bytes[2..].as_chunks::<2>();
