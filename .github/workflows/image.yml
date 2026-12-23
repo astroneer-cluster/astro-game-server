@@ -61,6 +61,8 @@ jobs:
         if: github.ref_type == 'tag'
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Test publication and retry behavior
+        run: bash docker/test-publication.sh
       - name: Build
         env:
           ARCH: ${{ matrix.architecture }}
@@ -89,26 +91,23 @@ jobs:
   publish:
     if: needs.target.outputs.tag != ''
     needs: [target, build]
+    concurrency:
+      group: game-image-${{ needs.target.outputs.tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      contents: read
       packages: write
     steps:
-      - name: Publish and inspect the multi-platform tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish and inspect the multi-platform tag
+        env:
           TAG: ${{ needs.target.outputs.tag }}
-        run: |
-          set -euo pipefail
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          candidate="$IMAGE:build-$GITHUB_RUN_ID"
-          docker buildx imagetools create --tag "$IMAGE:$TAG" \
-            "$candidate-amd64" "$candidate-arm64"
-          docker buildx imagetools inspect "$IMAGE:$TAG" | tee "$RUNNER_TEMP/manifest.txt"
-          digest=$(awk '$1 == "Digest:" { print $2; exit }' "$RUNNER_TEMP/manifest.txt")
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker buildx imagetools inspect --raw "$IMAGE@$digest" |
-            jq -e '[.manifests[].platform | select(.os != "unknown") | .os + "/" + .architecture] |
-              sort == ["linux/amd64", "linux/arm64"]'
-          printf 'Published `%s:%s` from `%s` for Linux amd64 and arm64.\n\n' "$IMAGE" "$TAG" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-          printf '`docker pull %s@%s`\n' "$IMAGE" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: bash docker/publish-image.sh
