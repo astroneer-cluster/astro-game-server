@@ -1,0 +1,31 @@
+name: Rust launcher
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, feat/5-rust-preflight]
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
+      - name: Test
+        run: cargo +1.96.0 test --locked
+      - name: Check formatting
+        run: cargo +1.96.0 fmt --check
+      - name: Run Clippy
+        run: cargo +1.96.0 clippy --all-targets --locked -- -D warnings
