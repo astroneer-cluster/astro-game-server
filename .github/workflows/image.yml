@@ -1,6 +1,7 @@
 name: Game runtime image
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
   push:
@@ -11,10 +12,33 @@ permissions:
   contents: read
 
 env:
-  IMAGE: ghcr.io/astroneer-cluster/astro-game-server
+  IMAGE: ghcr.io/astroneer-cluster/astroneer-game-server
 
 jobs:
+  target:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.select.outputs.tag }}
+    steps:
+      - name: Select the publication tag
+        id: select
+        if: github.repository == 'astroneer-cluster/astro-game-server'
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+              echo "::error::Select main for a manual image build."
+              exit 1
+            fi
+            echo "tag=sha-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: target
     strategy:
       fail-fast: false
       matrix:
@@ -36,47 +60,54 @@ jobs:
       - name: Check release tag
         if: github.ref_type == 'tag'
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Test publication and retry behavior
+        run: bash docker/test-publication.sh
       - name: Build
         env:
           ARCH: ${{ matrix.architecture }}
         run: |
           docker build --platform "linux/$ARCH" \
             --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
-            --tag astro-game-server:ci .
+            --tag astroneer-game-server:ci .
       - name: Verify runtime tools and standalone Compose
-        run: bash docker/check-image.sh astro-game-server:ci
+        run: bash docker/check-image.sh astroneer-game-server:ci
       - name: Test registration, graceful stop and persistent storage
         run: |
           rustup toolchain install 1.96.0 --profile minimal
           cargo +1.96.0 build --example fixture --locked
-          bash docker/smoke-test.sh astro-game-server:ci
+          bash docker/smoke-test.sh astroneer-game-server:ci
       - name: Upload verified architecture
-        if: github.ref_type == 'tag' && github.repository == 'astroneer-cluster/astro-game-server'
+        if: needs.target.outputs.tag != ''
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ARCH: ${{ matrix.architecture }}
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           candidate="$IMAGE:build-$GITHUB_RUN_ID-$ARCH"
-          docker tag astro-game-server:ci "$candidate"
+          docker tag astroneer-game-server:ci "$candidate"
           docker push "$candidate"
 
   publish:
-    if: github.ref_type == 'tag' && github.repository == 'astroneer-cluster/astro-game-server'
-    needs: build
+    if: needs.target.outputs.tag != ''
+    needs: [target, build]
+    concurrency:
+      group: game-image-${{ needs.target.outputs.tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      contents: read
       packages: write
     steps:
-      - name: Publish and inspect the multi-platform tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          candidate="$IMAGE:build-$GITHUB_RUN_ID"
-          docker buildx imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" \
-            "$candidate-amd64" "$candidate-arm64"
-          docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" | tee "$GITHUB_STEP_SUMMARY"
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish and inspect the multi-platform tag
+        env:
+          TAG: ${{ needs.target.outputs.tag }}
+        run: bash docker/publish-image.sh
