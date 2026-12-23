@@ -39,6 +39,8 @@ The Dockerfile pins the Wine base and DepotDownloader archives. `requirements.lo
 
 ## Launcher development
 
+Project development and verification rules are in [AGENTS.md](AGENTS.md). Use the [runtime verification skill](.agents/skills/astro-game-server-runtime/SKILL.md) for launcher, image, and deployment changes.
+
 Launcher source lives in `src/astro_game_server/`. The installed command is `astro-game-server`. The root `AstroTuxLauncher.py` script is the entry point used by the orchestrator and K3s. To check the launcher from a Linux checkout with Python 3.13:
 
 ```bash
