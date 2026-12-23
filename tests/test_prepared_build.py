@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from src.astro_game_server import launcher
+from astro_game_server import launcher
 
 
 class PreparedBuildTest(unittest.TestCase):
