@@ -22,7 +22,8 @@
           cargoLock.lockFile = ./Cargo.lock;
           nativeBuildInputs = [ pkgs.makeWrapper pkgs.cmake ];
           # CLI process fixtures use Linux FHS paths and run in native CI.
-          checkFlags = [ "--lib" "--test" "preflight" ];
+          cargoTestFlags = [ "--lib" "--test" "preflight" ];
+          dontUseCmakeConfigure = true;
           postInstall = ''
             makeWrapper "$out/bin/astro-game-launcher" "$out/bin/AstroTuxLauncher" \
               --run 'mkdir -p "''${XDG_DATA_HOME:-$HOME/.local/share}/AstroTuxLauncher"' \

@@ -1,0 +1,26 @@
+name: Nix launcher
+on:
+  pull_request:
+    branches: [main]
+    paths: ['flake.*', '.github/workflows/nix-check.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the Rust Nix package and compatibility command
+        run: |
+          mkdir "$RUNNER_TEMP/pkg"
+          git archive HEAD flake.nix flake.lock Cargo.toml Cargo.lock src tests examples LICENSE | tar -x -C "$RUNNER_TEMP/pkg"
+          docker run --rm -v "$RUNNER_TEMP/pkg:/src:ro" -w /src \
+            nixos/nix@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90 sh -ec '
+              export NIX_CONFIG="experimental-features = nix-command flakes"
+              out=$(nix build -L --no-link --print-out-paths .#default)
+              "$out/bin/astro-game-launcher" --help
+              "$out/bin/AstroTuxLauncher" --help
+            '
