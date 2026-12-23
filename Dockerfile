@@ -29,7 +29,8 @@ RUN apt-get update \
 
 WORKDIR /astrotux
 RUN --mount=type=bind,from=depot,source=/depot.zip,target=/tmp/depot.zip \
-    unzip -q /tmp/depot.zip -d libs/depotdownloader-dist \
+    mkdir -p libs \
+    && unzip -q /tmp/depot.zip -d libs/depotdownloader-dist \
     && chmod 0755 libs/depotdownloader-dist/DepotDownloader \
     && ln -s depotdownloader-dist/DepotDownloader libs/depotdownloader
 COPY LICENSE ./
