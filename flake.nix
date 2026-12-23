@@ -28,7 +28,7 @@
             makeWrapper "$out/bin/astro-game-launcher" "$out/bin/AstroTuxLauncher" \
               --run 'mkdir -p "''${XDG_DATA_HOME:-$HOME/.local/share}/AstroTuxLauncher"' \
               --run 'cd "''${XDG_DATA_HOME:-$HOME/.local/share}/AstroTuxLauncher"' \
-              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.wineWowPackages.staging pkgs.gnutls ]} \
+              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.wineWow64Packages.staging pkgs.gnutls ]} \
               --add-flags "serve -d ${pkgs.depotdownloader}/bin/DepotDownloader"
           '';
           meta = {
