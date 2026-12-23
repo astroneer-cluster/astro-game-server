@@ -28,6 +28,8 @@ cat > "$fixture/launcher.toml" <<'TOML'
 [launcher]
 AutoUpdateServer = false
 CheckNetwork = false
+WinePrefixPath = "/tmp/winepfx"
+LogPath = "/tmp/logs"
 OverrideWinePath = "/fixture/wine"
 TOML
 
@@ -93,7 +95,7 @@ printf 'fixture\n' > "$fixture/build/AstroServer.exe"
 printf '1.47.12.0-DS-SHP\n' > "$fixture/build/build.version"
 port=29001
 expected='fixture running'
-start -e ASTRO_PORT="$port" -v "$fixture/build:$build:ro" \
+start --user "$(id -u):$(id -g)" -e HOME=/tmp -e ASTRO_PORT="$port" -v "$fixture/build:$build:ro" \
     -v "$fixture/saved:$build/Astro/Saved" "$image" start
 stop SIGINT
 test -s "$fixture/saved/SaveGames/fixture.savegame"

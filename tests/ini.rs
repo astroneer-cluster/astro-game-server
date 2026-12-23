@@ -184,11 +184,29 @@ fn rejects_symlinks_and_non_regular_files_without_writing_either_ini() {
 #[test]
 fn cluster_init_allows_group_writes_under_a_restrictive_umask() {
     use std::os::unix::fs::PermissionsExt;
-    let temp=tempdir().unwrap();
-    let dir=temp.path().join("Config/WindowsServer");
-    let output=Command::new("sh").args(["-c","umask 027; exec \"$@\"","sh",env!("CARGO_BIN_EXE_astro-game-launcher"),"configure","--config-dir"]).arg(&dir).args(["--public-ip","192.0.2.55","--public-port","8777","--initialize-rcon"]).output().unwrap();
-    assert!(output.status.success(),"{output:?}");
-    for path in [dir.as_path(),dir.parent().unwrap()] {
-        assert_eq!(path.metadata().unwrap().permissions().mode()&0o777,0o770);
+    let temp = tempdir().unwrap();
+    let dir = temp.path().join("Config/WindowsServer");
+    let output = Command::new("sh")
+        .args([
+            "-c",
+            "umask 027; exec \"$@\"",
+            "sh",
+            env!("CARGO_BIN_EXE_astro-game-launcher"),
+            "configure",
+            "--config-dir",
+        ])
+        .arg(&dir)
+        .args([
+            "--public-ip",
+            "192.0.2.55",
+            "--public-port",
+            "8777",
+            "--initialize-rcon",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    for path in [dir.as_path(), dir.parent().unwrap()] {
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o770);
     }
 }
