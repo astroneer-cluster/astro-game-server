@@ -301,10 +301,20 @@ class AstroTuxLauncher():
                 else:
                     LOGGER.info("Automatically installing Astroneer Dedicated Server...")
 
-            self.update_server()
+            try:
+                self.update_server()
+            except (OSError, RuntimeError) as error:
+                if (
+                    force_update
+                    or not installed
+                    or not read_build_version(self.config.AstroServerPath)
+                    or not self.check_ds_executable()
+                ):
+                    raise
+                LOGGER.warning("Automatic update failed. Using the existing server build: %s", error)
         else:
             if force_update:
-                LOGGER.info("Noting to do")
+                LOGGER.info("Nothing to do")
             else:
                 LOGGER.info("No update available, the Astroneer Dedicated Server is on the newest version")
 

@@ -58,3 +58,24 @@ class PreparedBuildTest(unittest.TestCase):
         self.launcher.check_server_update(force_update=True)
 
         self.launcher.update_server.assert_called_once_with()
+
+    def test_failed_automatic_update_keeps_a_usable_build(self):
+        (self.build / "AstroServer.exe").write_bytes(b"test executable")
+        (self.build / "build.version").write_text("1.47.12.0-DS-SHP\n")
+        self.launcher.config.AutoUpdateServer = True
+        self.launcher.update_server.side_effect = RuntimeError("Steam unavailable")
+
+        with (
+            patch.object(launcher, "get_request", side_effect=OSError("Version lookup unavailable")),
+            self.assertLogs("Launcher", level="WARNING") as logs,
+        ):
+            self.launcher.check_server_update()
+
+        self.launcher.update_server.assert_called_once_with()
+        self.assertIn("Using the existing server build", "\n".join(logs.output))
+
+    def test_failed_explicit_update_propagates_the_error(self):
+        self.launcher.update_server.side_effect = RuntimeError("Steam unavailable")
+
+        with self.assertRaisesRegex(RuntimeError, "Steam unavailable"):
+            self.launcher.check_server_update(force_update=True)

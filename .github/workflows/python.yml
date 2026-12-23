@@ -45,3 +45,9 @@ jobs:
           python -I -m astro_game_server --help
           astro-game-server genconfig -c launcher.toml
           test -s launcher.toml
+      - name: Verify the legacy standalone build
+        if: matrix.runner == 'ubuntu-24.04' && matrix.python == '3.13'
+        run: |
+          python -m pip install pyinstaller
+          python buildExec.py
+          dist/AstroTuxLauncher --help

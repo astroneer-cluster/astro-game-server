@@ -32,6 +32,8 @@ CLI dispatch, TOML configuration, and Wine lifecycle code live in `src/astro_gam
 
 The launcher retains the upstream [GNU General Public License version 3](LICENSE).
 
+The launcher builds on [ricky-davis/AstroLauncher](https://github.com/ricky-davis/AstroLauncher). Thanks to Spyci and Konsti for helping clarify dedicated server behavior.
+
 ## Upstream
 
 - [birdhimself/AstroTuxLauncher](https://github.com/birdhimself/AstroTuxLauncher), the parent fork.
