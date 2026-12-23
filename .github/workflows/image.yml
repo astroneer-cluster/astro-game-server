@@ -45,8 +45,13 @@ jobs:
           docker build --platform "linux/$ARCH" \
             --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
             --tag astro-game-server:ci .
-      - name: Verify launcher and Wine
-        run: bash docker/smoke-test.sh astro-game-server:ci
+      - name: Verify runtime tools and standalone Compose
+        run: bash docker/check-image.sh astro-game-server:ci
+      - name: Test registration, graceful stop and persistent storage
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 build --example fixture --locked
+          bash docker/smoke-test.sh astro-game-server:ci
       - name: Upload verified architecture
         if: github.ref_type == 'tag' && github.repository == 'astroneer-cluster/astro-game-server'
         env:

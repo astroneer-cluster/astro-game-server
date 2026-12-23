@@ -1,10 +1,6 @@
 **
-!AstroTuxLauncher.py
+!Cargo.toml
+!Cargo.lock
 !LICENSE
-!requirements.lock
-!docker/
-!docker/entrypoint.sh
 !src/
-!src/**
-**/__pycache__
-**/*.egg-info
+!src/**/*.rs

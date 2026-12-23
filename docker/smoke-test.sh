@@ -1,76 +1,102 @@
 #!/bin/bash
 set -euo pipefail
-
-image=${1:?usage: smoke-test.sh IMAGE}
-docker run --rm --network none \
-    --mount "type=bind,src=$PWD/tests,dst=/tests,readonly" \
-    --entrypoint /bin/bash "$image" -ec '
-        source ./venv/bin/activate
-        export PYTHONPATH=/astrotux/src
-        python3 -m unittest discover -s /tests -v
-        python3 AstroTuxLauncher.py genconfig -c /tmp/launcher.toml
-        python3 -m astro_game_server --help
-        ./libs/depotdownloader -V
-        if [[ $(uname -m) == aarch64 ]]; then
-            /usr/local/bin/box64 /opt/wine/bin/wine --version
-        else
-            /opt/wine/bin/wine --version
-        fi | grep -F wine-10.19
-    '
-
-# Run the K3s-style entrypoint with a launcher that only handles SIGINT.
+image=$1
 fixture=$(mktemp -d)
+volume=$(docker volume create)
 container=
 cleanup() {
     if [[ -n "$container" ]]; then
+        docker logs "$container" || true
         docker rm -f "$container" >/dev/null
     fi
-    rm -f "$fixture/AstroTuxLauncher.py" "$fixture/build/AstroServer.exe" "$fixture/build/build.version"
-    rmdir "$fixture/build" "$fixture"
+    docker volume rm "$volume" >/dev/null
+    rm -rf -- "$fixture"
 }
 trap cleanup EXIT
-mkdir "$fixture/build"
+
+cp target/debug/examples/fixture "$fixture/peer"
+openssl req -x509 -newkey rsa:2048 -nodes -subj '/CN=fixture CA' -days 1 \
+    -keyout "$fixture/ca.key" -out "$fixture/ca.pem" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj '/CN=5ea1.playfabapi.com' \
+    -keyout "$fixture/server.key" -out "$fixture/request" 2>/dev/null
+openssl x509 -req -in "$fixture/request" -CA "$fixture/ca.pem" -CAkey "$fixture/ca.key" \
+    -CAcreateserial -days 1 -extfile <(printf 'subjectAltName=DNS:5ea1.playfabapi.com\n') \
+    -outform DER -out "$fixture/cert.der"
+openssl pkcs8 -topk8 -nocrypt -in "$fixture/server.key" -outform DER -out "$fixture/key.der"
+rm "$fixture/ca.key" "$fixture/server.key"
+cat > "$fixture/launcher.toml" <<'TOML'
+[launcher]
+AutoUpdateServer = false
+CheckNetwork = false
+WinePrefixPath = "/tmp/winepfx"
+LogPath = "/tmp/logs"
+OverrideWinePath = "/fixture/wine"
+TOML
+
+cat > "$fixture/wine" <<'SH'
+#!/bin/bash
+set -eu
+if [[ $1 == wineboot ]]; then
+    /fixture/peer playfab &
+    for attempt in {1..100}; do
+        [[ -f /tmp/ready ]] && exit 0
+        sleep 0.02
+    done
+    exit 1
+fi
+exec /fixture/peer "$@"
+SH
+cat > "$fixture/depot" <<'SH'
+#!/bin/bash
+set -eu
+[[ "$*" == '-app 728470 -os windows -dir /astrotux/AstroneerServer -validate' ]]
+cd "$6"
+[[ ! -e AstroServer.exe ]]
+printf 'fixture\n' > AstroServer.exe
+printf '1.47.12.0-DS-SHP\n' > build.version
+SH
+chmod +x "$fixture/wine" "$fixture/depot"
+
+build=/astrotux/AstroneerServer
+start() {
+    container=$(docker run -d --network none --add-host 5ea1.playfabapi.com:127.0.0.1 \
+        -e SSL_CERT_FILE=/fixture/ca.pem -e ASTRO_PUBLIC_IP=192.0.2.3 -e FIXTURE_PORT="$port" \
+        -v "$fixture:/fixture:ro" -v "$fixture/launcher.toml:/astrotux/launcher.toml:ro" \
+        -v "$fixture/depot:/astrotux/libs/depotdownloader:ro" "$@")
+    for attempt in {1..45}; do
+        [[ $(docker inspect -f '{{.State.Running}}' "$container") == true ]] || break
+        if docker logs "$container" 2>&1 | grep -F "$expected"; then
+            return
+        fi
+        sleep 1
+    done
+    return 1
+}
+stop() {
+    docker stop --signal "$1" --timeout 15 "$container" >/dev/null
+    [[ $(docker wait "$container") == 0 ]]
+    docker logs "$container" 2>&1 | grep -F 'fixture saved'
+    docker rm "$container" >/dev/null
+    container=
+}
+
+# Default CMD installs into a named volume. Require registration through local HTTPS.
+port=8777
+expected='Dedicated Server ready'
+start -v "$volume:$build" "$image"
+stop SIGTERM
+expected='fixture restored'
+start -v "$volume:$build" "$image"
+stop SIGINT
+
+# Cluster-style nested writable Saved mount, read-only binaries and config.
+mkdir -p "$fixture/build/Astro/Saved" "$fixture/saved"
 printf 'fixture\n' > "$fixture/build/AstroServer.exe"
 printf '1.47.12.0-DS-SHP\n' > "$fixture/build/build.version"
-cat > "$fixture/AstroTuxLauncher.py" <<'PY'
-import signal
-import sys
-
-assert sys.argv[1:] == ["start"]
-
-def stop(signum, frame):
-    print("launcher stopped", flush=True)
-    sys.exit(0)
-
-signal.signal(signal.SIGINT, stop)
-print("launcher started", flush=True)
-while True:
-    signal.pause()
-PY
-
-container=$(docker run -d --network none \
-    --mount "type=bind,src=$fixture/build,dst=/astrotux/AstroneerServer,readonly" \
-    --mount "type=bind,src=$fixture/AstroTuxLauncher.py,dst=/astrotux/AstroTuxLauncher.py,readonly" \
-    "$image")
-for attempt in {1..30}; do
-    if [[ "$(docker logs "$container" 2>&1)" == *"launcher started"* ]]; then
-        break
-    fi
-    sleep 1
-done
-docker logs "$container" 2>&1 | grep -F 'launcher started'
-docker exec "$container" python3 -c '
-import os
-import signal
-from pathlib import Path
-
-children = Path("/proc/1/task/1/children").read_text().split()
-launchers = [
-    pid for pid in children
-    if Path(f"/proc/{pid}/cmdline").read_bytes() == b"python3\0AstroTuxLauncher.py\0start\0"
-]
-(launcher_pid,) = launchers
-os.kill(int(launcher_pid), signal.SIGINT)
-'
-[[ "$(timeout 10 docker wait "$container")" == 0 ]]
-docker logs "$container" 2>&1 | grep -F 'launcher stopped'
+port=29001
+expected='fixture running'
+start --user "$(id -u):$(id -g)" -e HOME=/tmp -e ASTRO_PORT="$port" -v "$fixture/build:$build:ro" \
+    -v "$fixture/saved:$build/Astro/Saved" "$image" start
+stop SIGINT
+test -s "$fixture/saved/SaveGames/fixture.savegame"
+test ! -e "$fixture/build/Astro/Saved/Config"

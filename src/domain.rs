@@ -17,3 +17,4 @@ pub(crate) fn build_version(first_line: &str) -> Option<&str> {
         })
         .then_some(version)
 }
+pub(crate) mod console;

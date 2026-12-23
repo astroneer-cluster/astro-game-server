@@ -1,0 +1,15 @@
+services:
+  game:
+    build: .
+    image: ${ASTRO_IMAGE:-astro-game-server:local}
+    environment:
+      ASTRO_PUBLIC_IP: "${ASTRO_PUBLIC_IP:-}"
+      ASTRO_PORT: "${ASTRO_PORT:-8777}"
+    ports:
+      - "${ASTRO_PORT:-8777}:${ASTRO_PORT:-8777}/udp"
+    volumes:
+      - server:/astrotux/AstroneerServer
+    stdin_open: true
+    stop_grace_period: 2m
+volumes:
+  server:
