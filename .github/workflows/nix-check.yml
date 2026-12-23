@@ -1,0 +1,26 @@
+name: Validate Nix migration
+on:
+  push:
+    branches: [feat/5-retire-python]
+    paths: ['flake.*']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the Rust Nix package and wrapper
+        run: |
+          mkdir "$RUNNER_TEMP/pkg"
+          git archive HEAD flake.nix flake.lock Cargo.toml Cargo.lock src tests examples LICENSE | tar -x -C "$RUNNER_TEMP/pkg"
+          docker run --rm -v "$RUNNER_TEMP/pkg:/src:ro" -w /src nixos/nix:latest sh -ec '
+            export NIX_CONFIG="experimental-features = nix-command flakes"
+            nix eval --raw .#default.pname | grep -F astro-game-server
+            out=$(nix build -L --no-link --print-out-paths .#default)
+            "$out/bin/astro-game-launcher" --help
+            "$out/bin/AstroTuxLauncher" --help
+          '
