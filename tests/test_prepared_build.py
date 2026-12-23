@@ -46,8 +46,13 @@ class PreparedBuildTest(unittest.TestCase):
         (self.build / "AstroServer.exe").write_bytes(b"test executable")
         (self.build / "build.version").write_text("incomplete download\n")
 
-        with self.assertRaisesRegex(RuntimeError, "build.version"):
+        with (
+            patch.object(launcher, "get_request") as request,
+            self.assertRaisesRegex(RuntimeError, "build.version"),
+        ):
             self.launcher.check_server_update()
+
+        request.assert_not_called()
 
     def test_explicit_update_can_install_missing_build(self):
         self.launcher.check_server_update(force_update=True)
