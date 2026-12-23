@@ -24,8 +24,8 @@ Paths containing spaces must work. Missing, empty or non-regular executable file
 
 **Interface:** `astro_game_server::validate_prepared_build(directory: &Path) -> std::io::Result<String>` produces a version or a path-specific diagnostic. The binary exposes `preflight INSTALL_DIR` with the output and exit codes in the SPEC.
 
-- [ ] Add the Cargo target and CLI tests. A prepared version with BOM, CRLF and `-DS-SHP` produces `1.47.12.0\n`. Missing or empty executable, invalid UTF-8 and long version lines fail with exit 1 and a path diagnostic. Incorrect usage exits 2.
-- [ ] Run `cargo test --locked --test preflight` and confirm the CLI tests identify the missing behavior.
-- [ ] Implement the file checks and wire preflight into the CLI.
+- [x] Add the Cargo target and CLI tests. A prepared version with BOM, CRLF and `-DS-SHP` produces `1.47.12.0\n`. Missing or empty executable, invalid UTF-8 and long version lines fail with exit 1 and a path diagnostic. Incorrect usage exits 2.
+- [x] Run `cargo test --locked --test preflight` and confirm the CLI tests identify the missing behavior. [Native Linux baseline](https://github.com/astroneer-cluster/astro-game-server/actions/runs/51317241845)
+- [x] Implement the file checks and wire preflight into the CLI.
 - [ ] Run format, tests and Clippy with the lockfile. Run a CLI fixture from a directory with a space and verify the directory contents are unchanged.
 - [ ] Verify both native Linux CI jobs and obtain independent review. Record the first increment and leave the remaining Rust migration tasks open.

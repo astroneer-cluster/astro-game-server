@@ -53,6 +53,14 @@ astro-game-server --help
 python AstroTuxLauncher.py --help
 ```
 
+The first Rust migration increment checks a prepared Steam build locally. Run it from the repository with Rust 1.96:
+
+```bash
+cargo run --locked --bin astro-game-launcher -- preflight /path/to/dedicated-server
+```
+
+The command prints the version from a valid build. See the [Rust migration SPEC](docs/rust-migration.md) for standalone Docker and cluster cutover requirements.
+
 ## License
 
 This repository retains the upstream launcher's [GNU GPL version 3](LICENSE). The image carries the license and points to the source revision used for the build.
