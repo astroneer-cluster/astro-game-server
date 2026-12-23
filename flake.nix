@@ -1,116 +1,46 @@
 {
-  description = "Nix flake for AstroTuxLauncher, a dedicated ASTRONEER server launcher for Linux.";
+  description = "Rust ASTRONEER dedicated server launcher for Linux";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
-    pyproject-nix = {
-      url = "github:nix-community/pyproject.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
-  outputs =
-    {
-      self,
-      nixpkgs,
-      flake-utils,
-      pyproject-nix,
-      ...
-    }:
-    flake-utils.lib.eachDefaultSystem (
-      system:
+  outputs = { nixpkgs, flake-utils, ... }:
+    flake-utils.lib.eachSystem [ "x86_64-linux" ] (system:
       let
         pkgs = import nixpkgs { inherit system; };
-        # custom package for pansi
-        pansiCustom = pkgs.python3Packages.buildPythonPackage rec {
-          pname = "pansi";
-          version = "2020.7.3";
-          format = "setuptools";
-
-          src = pkgs.fetchPypi {
-            inherit pname version;
-            hash = "sha256-vRgtUEUo+HBgGssCgq3tQRrQCgFIQnsOU6EhYvTnTc8=";
-          };
-
-          meta = with pkgs.lib; {
-            description = "Text mode rendering library";
-            homepage = "https://github.com/technige/pansi";
-            license = licenses.asl20;
-          };
-        };
-        # python environment
-        astroTuxLauncherEnv = pkgs.python3.withPackages (
-          p: with p; [
-            alive-progress
-            chardet
-            colorlog
-            dataclasses-json
-            ipy
-            packaging
-            pansiCustom
-            pathvalidate
-            psutil
-            requests
-            tomli
-            tomli-w
-          ]
-        );
-        # everything needed to run the server that isn't python
-        pack = [
-          pkgs.wineWowPackages.staging
-          pkgs.dotnet-sdk_8
-          pkgs.depotdownloader
-	  pkgs.winetricks
-	  pkgs.gnutls
-        ];
-      in
-      {
-        packages = {
-          default = self.packages.${system}.AstroTuxLauncher;
-          AstroTuxLauncher = pkgs.python3Packages.buildPythonApplication rec {
-            pname = "AstroTuxLauncher";
-            version = "1.1.13";
-            src = ./.;
-            format = "other";
-            nativeBuildInputs = [
-              astroTuxLauncherEnv
-              pkgs.makeWrapper
+        launcher = pkgs.rustPlatform.buildRustPackage {
+          pname = "astro-game-server";
+          version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./Cargo.toml ./Cargo.lock ./src ./examples ./tests ./LICENSE
             ];
-            dontBuild = true;
-            installPhase = ''
-              install -d $out/libexec/${pname}
-              cp -r AstroTuxLauncher.py src $out/libexec/${pname}/
-              install -d $out/bin
-
-              # bash script to move everything to .local/share/AstroTuxLauncher/                
-              cat << EOF > $out/bin/run-helper
-              #!${pkgs.bash}/bin/bash
-              set -euo pipefail
-              REAL_HOME=\$(getent passwd \$(whoami) | cut -d: -f6)
-              DATA_DIR="\''${XDG_DATA_HOME:-\$REAL_HOME/.local/share}/AstroTuxLauncher"
-              mkdir -p "\$DATA_DIR"
-              cd "\$DATA_DIR"
-              cp -rf $out/libexec/${pname}/* .
-              ${astroTuxLauncherEnv.interpreter} ./AstroTuxLauncher.py install -d ${pkgs.depotdownloader}/bin/DepotDownloader
-              exec ${astroTuxLauncherEnv.interpreter} ./AstroTuxLauncher.py start
-              EOF
-              chmod +x $out/bin/run-helper
-
-              # install and run server command wrapper
-              makeWrapper $out/bin/run-helper $out/bin/AstroTuxLauncher \
-                --prefix PATH : ${pkgs.lib.makeBinPath pack}
-            '';
-
-            meta = with pkgs.lib; {
-              description = "Fixes AstroTuxLauncher for NixOS so you can run a dedicated ASTRONEER server.";
-              homepage = "https://github.com/astroneer-cluster/astro-game-server";
-              license = licenses.gpl3Only;
-              platforms = platforms.x86_64;
-              mainProgram = "AstroTuxLauncher";
-            };
+          };
+          cargoLock.lockFile = ./Cargo.lock;
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          # The TLS test peer uses rustls with Nixpkgs' system AWS-LC.
+          nativeCheckInputs = [ pkgs.pkg-config ];
+          checkInputs = [ pkgs.aws-lc ];
+          # CLI process fixtures use Linux FHS paths and run in native CI.
+          cargoTestFlags = [ "--lib" "--test" "preflight" ];
+          postInstall = ''
+            makeWrapper "$out/bin/astro-game-launcher" "$out/bin/AstroTuxLauncher" \
+              --run 'mkdir -p "''${XDG_DATA_HOME:-$HOME/.local/share}/AstroTuxLauncher"' \
+              --run 'cd "''${XDG_DATA_HOME:-$HOME/.local/share}/AstroTuxLauncher"' \
+              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.wineWow64Packages.staging pkgs.gnutls ]} \
+              --add-flags "serve -d ${pkgs.depotdownloader}/bin/DepotDownloader"
+          '';
+          meta = {
+            description = "ASTRONEER game launcher for Wine";
+            license = pkgs.lib.licenses.gpl3Only;
+            mainProgram = "AstroTuxLauncher";
           };
         };
-      }
-    );
+      in {
+        packages.default = launcher;
+        packages.AstroTuxLauncher = launcher;
+      });
 }
