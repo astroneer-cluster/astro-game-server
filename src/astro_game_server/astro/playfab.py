@@ -8,7 +8,7 @@ import urllib.error
 from urllib import request
 import ssl
 import time
-from utils.net import get_request, post_request
+from ..utils.net import get_request, post_request
 import logging
 
 LOGGER = logging.getLogger("Playfab")
@@ -194,4 +194,3 @@ def heartbeat_server(serverData, XAuth, dataToChange=None):
         return response
     except:
         return {"status": "Error"}
-    

@@ -12,9 +12,9 @@ import subprocess
 import time
 import logging
 import platform
-from utils.interface import run_proc_with_logging, safeformat, AP_SPINNER, AP_BAR
+from .interface import run_proc_with_logging, safeformat, AP_SPINNER, AP_BAR
 from alive_progress import alive_bar
-from utils.misc import CONTROL_CODES_SUPPORTED
+from .misc import CONTROL_CODES_SUPPORTED
 
 # Determine the architecture and set the appropriate URL
 MACHINE_ARCH = platform.machine()

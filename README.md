@@ -1,173 +1,40 @@
-# AstroTuxLauncher
+# Astro Game Server
 
-Launcher and management utility for running an Astroneer Dedicated Server on Linux using WINE.
+Astro Game Server runs the Windows ASTRONEER dedicated server on Linux through Wine. It is the game runtime launcher for [Astroneer Cluster](https://github.com/astroneer-cluster/orchestrator).
 
-## Changes in this fork compared to upstream
+For a managed Compose or K3s server, use the [cluster setup guide](https://github.com/astroneer-cluster/astroneeer-cluster/blob/main/docs/dedicated-server.md). Compose can reuse a prepared Steam build with a separate writable world directory per server. The checker reports readiness and the router controls lifecycle in K3s.
 
-[See changed code here!](https://github.com/JoeJoeTV/AstroTuxLauncher/compare/master...birdhimself:AstroTuxLauncher:master)
+## Install the Python launcher
 
-* [DepotDownloader](https://github.com/SteamRE/DepotDownloader) will be downloaded for the correct architecture (`arm64`/`amd64` only)
-* Astroneer's encryption is enabled by default (Wine supports it as of 10.6, warning messages have been removed accordingly)
-* Added `WrapperPath` that prefixes all Wine commands with a wrapper (can be used to run through [Box64](https://github.com/ptitSeb/box64) for example)
-* Added `genconfig` command that generates the `launcher.toml` and then exits
-* All configuration keys now have default values instead of some being optional
+On a Linux host with Python 3.9 or later and Wine, install the launcher from this checkout:
 
-## Prerequisites
-
-- **Python 3.9+** (Tested with 3.9.5, 3.10.12, 3.11.0rc1, 3.12.3; Please report compatibility problems)
-- Python packages in `requirements.txt`
-- Wine
-- A public IP or something like playit.gg
-
-## How to use
-
-### Option 1: Use pre-built executable
-
-1. Create a new folder to house AstroTuxLauncher and the dedicated server.
-2. Download the `AstroTuxLauncher` executable for the latest release from the [releases page](https://github.com/JoeJoeTV/AstroTuxLauncher/releases) and put it into the created folder.
-3. Open a terminal in the created folder and make sure the `AstroTuxLauncher` file is executable.
-4. Install the Astroneer Dedicated Server into default subfolder by executing the following
-    ```sh
-    ./AstroTuxLauncher install
-    ```
-5. [Optional] Change launcher configuration in `launcher.toml` (Can be changed later)
-6. Start the installed Astroneer Dedicated Server for the first time:
-    ```sh
-    ./AstroTuxLauncher start
-    ```
-7. Done! You can stop the server by entering the `shutdown` command or pressing <kbd>Ctrl</kbd>+<kbd>C</kbd>
-
-### Option 2: Use python with the source code
-
-1. Clone the repository
-    ```sh
-    git clone https://github.com/JoeJoeTV/AstroTuxLauncher
-    ```
-2. Change into repository directory
-    ```sh
-    cd AstroTuxLauncher
-    ```
-3. Install required python modules
-    ```sh
-    pip install -r requirements.txt
-    ```
-4. Install Astroneer Dedicated Server into default directory
-    ```sh
-    python3 AstroTuxLauncher.py install
-    ```
-5. [Optional] Change launcher configuration in `launcher.toml` (Can be changed later)
-6. Start installed Astroneer Dedicated Server
-    ```sh
-    python3 AstroTuxLauncher.py start
-    ```
-
-## Updating
-
-If a new version of AstroTuxLauncher has been released and git was used to clone the repository, an update can simply be performed by using git:
-
-```sh
-git pull
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+astro-game-server --help
 ```
 
-## Notice about Encryption
+Run the launcher from a writable directory that will contain `launcher.toml`, the Wine prefix, and other runtime files. The `genconfig` command fills in launcher defaults. The `install` command explicitly downloads the dedicated server from Steam. Set `AutoUpdateServer = false` in the `[launcher]` section to start a prepared server build without checking for updates. Setup and backups are described in the [dedicated server guide](https://github.com/astroneer-cluster/astroneeer-cluster/blob/main/docs/dedicated-server.md).
 
-Currently, the Launcher disables encryption for the Astroneer Dedicated Server by default. This is required as the Server doesn't work with encryption enabled running under WINE.
+The installed CLI also supports `python -m astro_game_server`. Existing Compose and K3s setups can use the legacy entry point `python3 AstroTuxLauncher.py start` from the checkout after installing `requirements.txt`.
 
-**If the Dedicated Server has encryption disabled, every client that wants to connect also has to disable encryption**
+## Develop the launcher
 
-## Launcher Configuration
-
-The launcher configuration will be stored in `launcher.toml` in the same folder as `AstroTuxLauncher.py`by default with the following options:
-```toml
-[launcher]
-
-# (Boolean) Wether the Launcher should automatically update/install the Astroneer Dedicated Server at start
-AutoUpdateServer = true
-
-# (Boolean) Wether to check the network configuration for any problems
-CheckNetwork = true
-
-# (Boolean) Wether to always overwrite the PublicIP field of the
-# Dedicated Server configuration file with the public IP gotten from an external service
-OverwritePublicIP = false
-
-# (Boolean) Wether to output debug messages (Warning: Highly increased output)
-LogDebugMessages = false
-
-# (Path as String) Relative or absolute path to the directory where the Astroneer Dedicated server should reside
-AstroServerPath = "AstroneerServer"
-
-# (Optional, Path as String) Relative or absolute path to the wine executable to override system binary
-OverrideWinePath = # Not set by default
-
-# (Path as String) Relative or absolute path to the directory where the WINE prefix
-# used for running the server should reside
-WinePrefixPath = "winepfx"
-
-# The time (in seconds) that Wine will wait before closing out during Prefix check and creation
-# Default value: 30
-WineBootTimeout = 30
-
-# (Path as String) Relative or absolute path to the directory where the log files should reside
-LogPath = "logs"
-
-# (Integer) Interval for connecting to the Playfab API in seconds
-PlayfabAPIInterval = 2
-
-# (Float) Interval for asking the Dedicated Server about it's status in seconds 
-ServerStatusInterval = 3.0
-
-# (Boolean) Wether to force disable encryption for the Dedicated Server
-DisableEncryption = true
-
-# (Path as String) Path to executable of a wrapper for Wine (e.g. Box64)
-WrapperPath = ""
-
-
-# Settings related to sending notifications to external services
-[launcher.notifications]
-
-# (""(None)/"discord"/"ntfy") What service to send notifications to
-method = "ntfy"
-
-# (String) Name of the server to use in notifications
-name = "Astro DS"
-
-# (List of String) Event types that should be sent using the external notification method (By default all event types)
-EventWhitelist = ["message", "start", "registered", "shutdown", "crash", "player_join", "player_leave", "command", "save", "savegame_change"]
-
-
-# (Optional) Settings specific to Discord (Only required, if method is "discord")
-[launcher.notifications.discord]
-
-# (URL as String) URL of the webhook to send notifications to
-webhookURL = # Not set by default
-
-
-# Settings specific to ntfy (Only required, if method is "ntfy")
-[launcher.notifications.ntfy]
-
-# (String) The topic to send notifications to 
-topic = # Not set by default
-
-# (URL as String) URL of the ntfy server to use for sending notifications
-serverURL = "https://ntfy.sh"
-
-# Settings related to sending status updates to an endpoint (currently mostly just Uptime Kuma using the 'Push' monitor type)
-[launcher.status]
-
-# (Boolean) Wether to send status updates at all
-SendStatus = false
-
-# (Integer) The interval in seconds to send status updates at, if the status doesn't change in-between
-Interval = 120
-
-# (URL as String) The endpoint to send the status update to as a GET request with parameters
-EndpointURL = ""
+```bash
+python -m pip install -e .
+python -m unittest discover -s tests -v
 ```
 
+CLI dispatch, TOML configuration, and Wine lifecycle code live in `src/astro_game_server/`. The [Python launcher contract](docs/python-launcher.md) describes the entry points and verification.
 
-## Credits
+## License
 
-- Mostly based on [AstroLauncher](https://github.com/ricky-davis/AstroLauncher)
-- Spyci and Konsti on the Astroneer Discord Server for helping clarify details about how the Dedicated Server works
+The launcher retains the upstream [GNU General Public License version 3](LICENSE).
+
+The launcher builds on [ricky-davis/AstroLauncher](https://github.com/ricky-davis/AstroLauncher). Thanks to Spyci and Konsti for helping clarify dedicated server behavior.
+
+## Upstream
+
+- [birdhimself/AstroTuxLauncher](https://github.com/birdhimself/AstroTuxLauncher), the parent fork.
+- [JoeJoeTV/AstroTuxLauncher](https://github.com/JoeJoeTV/AstroTuxLauncher), the original launcher.

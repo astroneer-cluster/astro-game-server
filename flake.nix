@@ -22,13 +22,6 @@
       system:
       let
         pkgs = import nixpkgs { inherit system; };
-        # fetch AstroTuxLauncher itself from github
-        astroTuxSrc = pkgs.fetchFromGitHub {
-          owner = "JoeJoeTV";
-          repo = "AstroTuxLauncher";
-          rev = "1.1.11";
-          hash = "sha256-O9ZMwDioP848BXfZaUs/Bp0MyxK8t7ixI+7eAa7xXsc=";
-        };
         # custom package for pansi
         pansiCustom = pkgs.python3Packages.buildPythonPackage rec {
           pname = "pansi";
@@ -77,8 +70,8 @@
           default = self.packages.${system}.AstroTuxLauncher;
           AstroTuxLauncher = pkgs.python3Packages.buildPythonApplication rec {
             pname = "AstroTuxLauncher";
-            version = "1.1.11";
-            src = astroTuxSrc;
+            version = "1.1.13";
+            src = ./.;
             format = "other";
             nativeBuildInputs = [
               astroTuxLauncherEnv
@@ -87,7 +80,7 @@
             dontBuild = true;
             installPhase = ''
               install -d $out/libexec/${pname}
-              cp -r ./* $out/libexec/${pname}/
+              cp -r AstroTuxLauncher.py src $out/libexec/${pname}/
               install -d $out/bin
 
               # bash script to move everything to .local/share/AstroTuxLauncher/                
@@ -111,7 +104,7 @@
 
             meta = with pkgs.lib; {
               description = "Fixes AstroTuxLauncher for NixOS so you can run a dedicated ASTRONEER server.";
-              homepage = "https://github.com/JoeJoeTV/AstroTuxLauncher";
+              homepage = "https://github.com/astroneer-cluster/astro-game-server";
               license = licenses.gpl3Only;
               platforms = platforms.x86_64;
               mainProgram = "AstroTuxLauncher";
