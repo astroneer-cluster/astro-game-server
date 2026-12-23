@@ -21,6 +21,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Reject Python runtime sources
+        run: |
+          files=$(git ls-files -- '*.py' '*.pyc' '*.whl' 'pyproject.toml' 'requirements*.txt' 'requirements.lock' '.github/workflows/python.yml')
+          if [[ -n "$files" ]]; then
+            printf 'Unexpected Python files\n%s\n' "$files"
+            exit 1
+          fi
       - name: Set up Rust
         run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
       - name: Test

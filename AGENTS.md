@@ -24,5 +24,5 @@ Read [PRD](docs/PRD.md), [SPEC](docs/SPEC.md) and, for migration work, [Rust mig
 - Preserve the same image contract for standalone Docker and cluster workloads. Coordinate image, start or stop command, UDP, RCON, and volume contract changes with the orchestrator and cluster repository before changing consumers. Preserve existing saves and approved workload revisions during a cutover.
 - For runtime or image work, use the repository's [astro-game-server-runtime skill](.agents/skills/astro-game-server-runtime/SKILL.md).
 - For Rust, run `cargo fmt --check`, `cargo test --locked`, and `cargo clippy --all-targets --locked -- -D warnings`. Use native Linux amd64 and arm64 jobs for the game image.
-- During the migration, run the existing Python launcher checks for changes that affect its runtime contract. Test against temporary game fixtures and isolated volumes.
+- Keep the game checkout and shipped image free of Python sources, packaging and interpreter dependencies. Test against temporary game fixtures and isolated volumes. Run both Docker verification scripts from the [README](README.md#build-and-verify).
 - Report source checks, actual image builds, simulated startup and shutdown, and live Steam entry and save recovery as separate results.

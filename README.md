@@ -40,7 +40,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/config" \
 
 ## Astroneer Cluster
 
-For a prepared Steam build use `astro-game-launcher start -c /config/launcher.toml` with `AutoUpdateServer = false`. Bind the build read-only at `/astrotux/AstroneerServer` and bind a separate writable world at `/astrotux/AstroneerServer/Astro/Saved`. Use the [orchestrator's Rust Compose profile](https://github.com/astroneer-cluster/orchestrator/pull/15) for the local image and private checker access. Keep the checker's UID and GID aligned with the game.
+For a prepared Steam build use `astro-game-launcher start -c /config/launcher.toml` with `AutoUpdateServer = false`. Bind the build read-only at `/astrotux/AstroneerServer` and bind a separate writable world at `/astrotux/AstroneerServer/Astro/Saved`. Use the [orchestrator's Rust Compose profile](https://github.com/astroneer-cluster/orchestrator/blob/main/servers/README.md) for the local image and private checker access. Keep the checker's UID and GID aligned with the game.
 
 The [K3s migration](https://github.com/astroneer-cluster/astroneeer-cluster/issues/49) requires a new game initialization and termination configuration. Retain existing pinned images on approved workloads until Steam entry, readiness and PVC recovery have been verified. A tag-only change to a legacy workload would leave its old shutdown hook in place.
 
@@ -58,6 +58,8 @@ cargo build --locked --example fixture
 bash docker/check-image.sh astro-game-server:local
 bash docker/smoke-test.sh astro-game-server:local
 ```
+
+On x86_64 Linux, the Nix flake builds the Rust executable and retains the `AstroTuxLauncher` command. Its wrapper starts the game under `$XDG_DATA_HOME/AstroTuxLauncher` or `~/.local/share/AstroTuxLauncher` by default.
 
 The [image workflow](.github/workflows/image.yml) verifies both platforms natively. The smoke test uses isolated game and PlayFab peers. Actual Steam gameplay and save recovery require a separate trial. Publishing a verified version tag on `main` creates a multi-platform image at `ghcr.io/astroneer-cluster/astro-game-server`. Check [release status](https://github.com/astroneer-cluster/astro-game-server/issues/1) before using a registry tag.
 
