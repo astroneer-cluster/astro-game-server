@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 image=$1
+version=${2:-10.19}
 docker run --rm --network none --entrypoint /bin/bash "$image" -ec '
     ! command -v python && ! command -v python3 || exit 1
     test ! -d /astrotux/venv
@@ -12,8 +13,8 @@ docker run --rm --network none --entrypoint /bin/bash "$image" -ec '
         /usr/local/bin/box64 /opt/wine/bin/wine --version
     else
         /opt/wine/bin/wine --version
-    fi | grep -F wine-10.19
-'
+    fi | grep -F "wine-$1."
+' check "$version"
 for port in 8777 29777; do
     ASTRO_IMAGE= ASTRO_PORT="$port" docker compose config --format json |
         jq -e --arg port "$port" '

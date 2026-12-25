@@ -1,0 +1,9 @@
+# Wine performance trial
+
+Use a disposable host and a copy of the same world for each run. Record the host, game build, launcher commit, Wine base digest, architecture, Box64 version, CPU limits and network path. Build each candidate with `docker build --build-arg WINE_BASE=ghcr.io/astroneer-cluster/astro-wine@sha256:<digest> -t astro-game:trial .`. Use the standalone Compose profile with `ASTRO_IMAGE=astro-game:trial docker compose up --no-build --pull never` and a separate project and volume per run.
+
+Compare the default Rust image with the two candidate bases. Keep the player count, actions, save interval and host fixed. Alternate run order and repeat each condition three times. Allow five minutes for warm-up and record at least two automatic saves per run. Record whether the game or wineserver actually holds an open /dev/ntsync descriptor on the host. Test a separate NTsync condition only if the runtime supports it and the host permits device access.
+
+For trials with a checker, collect the authenticated status every five seconds using the existing management client. For standalone trials, sample the local launcher info command at the same interval. Save only timestamp, average_fps and player count. Record game and wineserver CPU, memory, save timestamps, client latency and observed stalls against the same clock. Report median and fifth percentile of the sampled average_fps, CPU per player and the longest save stall. These samples cannot measure individual frame times. Exclude idle intervals and report missing samples.
+
+For each candidate verify Steam entry, graceful stop within 120 seconds, and preservation of a new world marker after container recreation. Report paired differences and variation across runs. Require a repeatable improvement beyond run-to-run variation and successful recovery before proposing a rollout under astroneeer-cluster#49.
