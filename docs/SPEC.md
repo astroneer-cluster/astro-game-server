@@ -39,3 +39,7 @@ Publish `ghcr.io/astroneer-cluster/astroneer-game-server` from the `astroneer-cl
 - Run the image and storage smoke checks before uploading each native build. Inspect the published manifest for exactly Linux amd64 and arm64 and report the digest. Confirm anonymous access separately when the package is public. Publishing an image does not update any running workload.
 
 A request to release this repository includes the versioned image and GitHub Release notes in English. Verify the tag, source commit, published digest and platforms before creating the release. Include operator changes, pull instructions, verification evidence and remaining limitations. Resume an incomplete release without replacing an existing image. A manual image build alone creates no GitHub Release.
+
+## Wine candidates
+
+Verify the two pinned astro-wine versions on native amd64 and arm64 using the existing image and lifecycle checks. Follow the [performance trial](wine-benchmark.md) for live acceptance before changing the default base.

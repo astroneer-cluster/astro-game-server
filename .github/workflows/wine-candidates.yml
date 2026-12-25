@@ -1,0 +1,47 @@
+name: Wine candidate integration
+on:
+  pull_request:
+    paths:
+      - .github/workflows/wine-candidates.yml
+      - docker/**
+      - Dockerfile
+      - src/**
+      - Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['10.19', '11.19']
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: game
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: astroneer-cluster/astro-wine
+          ref: 3af4a64f179758c18bd33e0d79bfec09089ebb5c
+          persist-credentials: false
+          path: wine
+      - name: Build candidate
+        run: |
+          docker build --build-arg "WINE_VERSION=$VERSION" -t astro-wine:ci wine
+          docker build --build-arg WINE_BASE=astro-wine:ci -t astro-game:ci game
+      - name: Verify game image and isolated lifecycle
+        working-directory: game
+        run: |
+          bash docker/check-image.sh astro-game:ci "$VERSION"
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 build --example fixture --locked
+          bash docker/smoke-test.sh astro-game:ci
