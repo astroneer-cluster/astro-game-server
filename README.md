@@ -1,5 +1,14 @@
 # Astro Game Server
 
+[![Rust launcher](https://github.com/astroneer-cluster/astro-game-server/actions/workflows/rust.yml/badge.svg?branch=main)](https://github.com/astroneer-cluster/astro-game-server/actions/workflows/rust.yml)
+[![Image build](https://github.com/astroneer-cluster/astro-game-server/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/astroneer-cluster/astro-game-server/actions/workflows/image.yml)
+[![Release](https://img.shields.io/github/v/release/astroneer-cluster/astro-game-server)](https://github.com/astroneer-cluster/astro-game-server/releases)
+[![Docker image](https://img.shields.io/badge/GHCR-astroneer--game--server-2496ED?logo=docker&logoColor=white)](https://github.com/astroneer-cluster/astro-game-server/pkgs/container/astroneer-game-server)
+[![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-555)](https://github.com/astroneer-cluster/astro-game-server/pkgs/container/astroneer-game-server)
+[![GitHub issues](https://img.shields.io/github/issues/astroneer-cluster/astro-game-server)](https://github.com/astroneer-cluster/astro-game-server/issues)
+[![License](https://img.shields.io/github/license/astroneer-cluster/astro-game-server)](https://github.com/astroneer-cluster/astro-game-server/blob/main/LICENSE)
+[![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/smallmiro)
+
 Run a Windows ASTRONEER dedicated server under Wine on Linux amd64 or arm64. The Rust launcher installs Steam app `728470` with DepotDownloader, prepares the game settings and waits for PlayFab registration. Standalone Docker and Astroneer Cluster use the same image.
 
 ## Standalone Docker
