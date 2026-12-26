@@ -17,7 +17,7 @@ Track active work on the [Astroneer Cluster board](https://github.com/orgs/astro
 
 ## Repository Work and Verification
 
-Read [PRD](docs/PRD.md), [SPEC](docs/SPEC.md) and, for migration work, [Rust migration](docs/rust-migration.md). In the parent workspace, also read the root `AGENTS.md` and the relevant `astroneeer-cluster/docs/SPEC.md` sections.
+Read [PRD](docs/PRD.md) and [SPEC](docs/SPEC.md). In the parent workspace, also read the root `AGENTS.md` and the relevant `astroneeer-cluster/docs/SPEC.md` sections.
 
 - Follow the `astro-api` Rust structure. Keep CLI argument parsing in `src/main.rs` and crate entry points in `src/lib.rs`. Use domain modules for pure rules, adapters for filesystem, Steam, Wine, PlayFab and console I/O, and application modules for orchestration when it grows beyond a single adapter call.
 - Keep dependencies small and lock their versions. Make errors identify the failing stage and show the local path when useful. Keep world data, credentials, RCON passwords, and notification secrets out of version control and logs.

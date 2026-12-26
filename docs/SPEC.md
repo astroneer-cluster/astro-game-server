@@ -1,6 +1,6 @@
 # Game runtime image
 
-The launcher runs an Astroneer Windows dedicated server under Wine on Linux. A single OCI image supports standalone Docker, prepared builds under Compose and isolated K3s trials. The image contains the Rust binary, the GPL-3.0 license, the pinned Wine 10.19 base, Box64 on arm64 and a checksum-verified DepotDownloader 3.4.0. The build and world come from runtime storage. The [migration contract](rust-migration.md) tracks rollout gates.
+The launcher runs an Astroneer Windows dedicated server under Wine on Linux. A single OCI image supports standalone Docker, prepared builds under Compose and isolated K3s trials. The image contains the Rust binary, the GPL-3.0 license, the pinned Wine 10.19 base, Box64 on arm64 and a checksum-verified DepotDownloader 3.4.0. The build and world come from runtime storage.
 
 ## Launch modes
 
@@ -14,6 +14,8 @@ The launcher runs an Astroneer Windows dedicated server under Wine on Linux. A s
 | `genconfig` | Create the TOML file or add missing defaults, keeping operator settings. Ordinary startup reads the file without rewriting it. |
 | `configure` | Set an approved advertised IPv4 and UDP port in the specified WindowsServer INI directory. With `--initialize-rcon`, set TCP 1234 and create a password only when empty. |
 
+`preflight` reads the files without a game process or network access. `AstroServer.exe` must be a nonempty regular file. The first line of `build.version` is UTF-8 with at most 4096 bytes. A BOM, LF and CRLF are accepted. The version needs at least two numeric components, so `1.47.12.0-DS-SHP` gives `1.47.12.0`. The exit code is 1 for a bad build and 2 for wrong usage.
+
 Run `astro-game-launcher --help` for options. The working directory is `/astrotux`. Keep path arguments relative to that directory or use absolute paths. The default build directory is `AstroneerServer`. The game saves to `Astro/Saved` beneath it.
 
 ## Initialization and supervision
@@ -24,11 +26,18 @@ Run `astro-game-launcher --help` for options. The working directory is `/astrotu
 - The Rust launcher is PID 1. SIGINT, SIGTERM and the console command `shutdown` request a loopback `DSServerShutdown`. Allow up to 100 seconds for game exit, reserving time for cleanup within the 120-second grace period. Surface unexpected exits and timeouts as errors. Keep RCON private.
 - Operators may enable Discord or ntfy events and periodic HTTP status reports under `[launcher.notifications]` and `[launcher.status]`. Network delivery runs outside the supervision loop.
 
-## Consumers and release gates
+## Consumers
 
-Use a read-only build at `/astrotux/AstroneerServer` with a separate writable `Astro/Saved` mount for cluster Compose. The checker reads the selected configuration through a private mount. K3s must supply the correct endpoint and use direct termination of PID 1. The old image's Python preStop hook cannot target this binary. Keep approved templates pinned during migration.
+| Consumer | How it uses the image |
+| --- | --- |
+| Standalone Docker | The [Compose file](../compose.yml) of this repository. A live Steam check of this path is open in [#5](https://github.com/astroneer-cluster/astro-game-server/issues/5). |
+| Cluster Compose | A read-only build at `/astrotux/AstroneerServer` with a separate writable `Astro/Saved` mount. The checker reads the configuration through a private mount. The earlier image is still the default there. |
+| K3s, static servers | New servers use this image since astroctl 0.10.0. `astroctl cluster upgrade` replaces the image of a stopped server and can go back. One Pod template starts both images. The stop hook of the earlier image stays in the template and sends no signal to this launcher. |
+| K3s, servers created through the API | They keep the earlier image until their approved templates change. [Cluster #49](https://github.com/astroneer-cluster/astroneeer-cluster/issues/49) |
 
-Verify Linux amd64 and arm64 natively. The offline TLS and RCON fixtures exercise process behavior and storage. Before rollout, verify external Steam entry, checker readiness, graceful shutdown and saved progress after restart and Pod replacement. Approve new revisions for dynamic workloads and retain rollback images.
+[Cluster PR #118](https://github.com/astroneer-cluster/astroneeer-cluster/pull/118) records a Steam join, a clean stop with exit code 0 and an unchanged world after an image change in both directions, on K3s with amd64.
+
+Before a release, verify Linux amd64 and arm64 natively. The offline TLS and RCON fixtures exercise process behavior and storage. Before another consumer changes its default image, verify external Steam entry, checker readiness, graceful shutdown and saved progress after a restart and a container replacement.
 
 ## Image publication
 

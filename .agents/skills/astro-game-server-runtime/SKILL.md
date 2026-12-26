@@ -5,7 +5,7 @@ description: Implement or verify the Astro Game Server launcher, Docker image, s
 
 # Astro Game Server runtime
 
-Read [runtime SPEC](../../../docs/SPEC.md) and [Rust migration](../../../docs/rust-migration.md). Keep test worlds disposable and use build fixtures when no Steam client or K3s context is available.
+Read the [runtime SPEC](../../../docs/SPEC.md). Keep test worlds disposable and use build fixtures when no Steam client or K3s context is available.
 
 ## Choose the affected run path
 

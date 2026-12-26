@@ -58,9 +58,9 @@ docker compose run --rm --user "$(id -u):$(id -g)" -v "$PWD:/config" \
 
 ## Astroneer Cluster
 
-For a prepared Steam build use `astro-game-launcher start -c /config/launcher.toml` with `AutoUpdateServer = false`. Bind the build read-only at `/astrotux/AstroneerServer` and bind a separate writable world at `/astrotux/AstroneerServer/Astro/Saved`. Use the [orchestrator's Rust Compose profile](https://github.com/astroneer-cluster/orchestrator/blob/main/servers/README.md) for the local image and private checker access. Keep the checker's UID and GID aligned with the game.
+For a prepared Steam build use `astro-game-launcher start -c /config/launcher.toml` with `AutoUpdateServer = false`. Bind the build read-only at `/astrotux/AstroneerServer` and bind a separate writable world at `/astrotux/AstroneerServer/Astro/Saved`. Keep the checker's UID and GID aligned with the game.
 
-The [K3s migration](https://github.com/astroneer-cluster/astroneeer-cluster/issues/49) requires a new game initialization and termination configuration. Retain existing pinned images on approved workloads until Steam entry, readiness and PVC recovery have been verified. A tag-only change to a legacy workload would leave its old shutdown hook in place.
+On K3s, new servers use this image since astroctl 0.10.0. For a server with the earlier image, stop it and use `astroctl cluster upgrade`. It changes the image and the start command together and can go back. A change of the image alone does not start the game. Servers created through the management API keep the earlier image until [cluster #49](https://github.com/astroneer-cluster/astroneeer-cluster/issues/49) is done.
 
 ## Build and verify
 
