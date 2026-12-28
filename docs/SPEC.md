@@ -26,6 +26,23 @@ Run `astro-game-launcher --help` for options. The working directory is `/astrotu
 - The Rust launcher is PID 1. SIGINT, SIGTERM and the console command `shutdown` request a loopback `DSServerShutdown`. Allow up to 100 seconds for game exit, reserving time for cleanup within the 120-second grace period. Surface unexpected exits and timeouts as errors. Keep RCON private.
 - Operators may enable Discord or ntfy events and periodic HTTP status reports under `[launcher.notifications]` and `[launcher.status]`. Network delivery runs outside the supervision loop.
 
+## Restricted runtime on static direct K3s
+
+The [integrated contract](https://github.com/astroneer-cluster/astroneeer-cluster/blob/main/docs/SPEC.md) and [traffic inventory](https://github.com/astroneer-cluster/astro-game-server/issues/14) separate build preparation from runtime. Prepare in a different Pod without world access. Run `preflight` before selecting an immutable read-only build. Mount only this server's writable Saved tree inside it. Run `start` with `AutoUpdateServer=false`, `CheckNetwork=false`, an explicit `ASTRO_PUBLIC_IP` and `ASTRO_PORT`, no proxy environment and no notification or status targets. Keep the existing standalone defaults.
+
+| Phase and process | Traffic and evidence required |
+| --- | --- |
+| Install or update, DepotDownloader | Steam app 728470 for Windows, including content servers. Record observed endpoints and ports separately from runtime. The launcher may also check `astroservercheck.joejoetv.de` over TCP 443 on update. |
+| Preflight, cold and warm prepared start | Local build validation only. Missing or malformed files must fail before a download, Wine prefix creation or settings writes. Wine prefix initialization precedes PlayFab. |
+| Name resolution | Allow only the approved resolver on UDP/TCP 53 for required names. Observe answer changes and TTLs on repeated starts. Do not pin one DNS answer. |
+| Launcher before game start | TLS to `5ea1.playfabapi.com` on TCP 443 for health, login, lobby snapshot and conditional stale lobby cleanup. Health, login or snapshot failure prevents game launch. Settings may already have been initialized. |
+| Launcher after game start | Poll that PlayFab endpoint until a fresh matching lobby appears. Then poll RCON over loopback TCP 1234. The launcher does not implement ongoing game registration refresh. |
+| Windows game under Wine | Measure registration, refresh, first Steam join and reconnect independently. Admit replies to the relay's game UDP traffic. Identify any additional outbound requirement by selectively denying it in the lab. |
+| Save and shutdown | Local Saved writes and loopback RCON shutdown. Check game deregistration traffic independently. Preserve the 120-second Pod grace period and retained PVC. |
+| Optional services | Keep ipify discovery, external port checks, advertised-address probes, Discord, ntfy and status delivery off. Require separate review for opt-in destinations. |
+
+Use the isolated [image smoke test](../docker/smoke-test.sh) to verify a prepared build without Steam access, local HTTPS registration, a clean save and restored progress. With the PlayFab peer unreachable, require a nonzero health failure before the game runs and compare the existing save byte for byte. Check invalid artifacts separately. These tests use synthetic peers. Before enabling strict egress, verify a real prepared build, registration refresh, external Steam reconnect and restoration on a disposable installation. Record only phase, process, sanitized destination, protocol, port, purpose and observed necessity. Keep payloads, tickets, identifiers and player addresses out of evidence. The launcher endpoints alone cannot justify a complete Windows game allowlist.
+
 ## Consumers
 
 | Consumer | How it uses the image |
