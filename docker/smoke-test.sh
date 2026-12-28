@@ -94,9 +94,29 @@ mkdir -p "$fixture/build/Astro/Saved" "$fixture/saved"
 printf 'fixture\n' > "$fixture/build/AstroServer.exe"
 printf '1.47.12.0-DS-SHP\n' > "$fixture/build/build.version"
 port=29001
-expected='fixture running'
-start --user "$(id -u):$(id -g)" -e HOME=/tmp -e ASTRO_PORT="$port" -v "$fixture/build:$build:ro" \
-    -v "$fixture/saved:$build/Astro/Saved" "$image" start
+prepared=(--user "$(id -u):$(id -g)" -e HOME=/tmp -e ASTRO_PORT="$port"
+    -v "$fixture/build:$build:ro" -v "$fixture/saved:$build/Astro/Saved")
+expected='Dedicated Server ready'
+start "${prepared[@]}" "$image" start -d /no-downloader
 stop SIGINT
 test -s "$fixture/saved/SaveGames/fixture.savegame"
 test ! -e "$fixture/build/Astro/Saved/Config"
+
+# Keep the build, credentials and writable world identical. The TLS peer still
+# starts on 127.0.0.1, but the launcher can no longer reach it.
+cp "$fixture/saved/SaveGames/fixture.savegame" "$fixture/before"
+container=$(docker run -d --network none --add-host 5ea1.playfabapi.com:127.0.0.2 \
+    -e SSL_CERT_FILE=/fixture/ca.pem -e ASTRO_PUBLIC_IP=192.0.2.3 -e FIXTURE_PORT="$port" \
+    -v "$fixture:/fixture:ro" -v "$fixture/launcher.toml:/astrotux/launcher.toml:ro" \
+    "${prepared[@]}" "$image" start -d /no-downloader)
+[[ $(timeout 30 docker wait "$container") == 1 ]]
+output=$(docker logs "$container" 2>&1)
+grep -F 'check PlayFab health' <<< "$output"
+[[ "$output" != *'fixture running'* && "$output" != *'fixture restored'* ]]
+cmp "$fixture/before" "$fixture/saved/SaveGames/fixture.savegame"
+docker rm "$container" >/dev/null
+container=
+
+expected='fixture restored'
+start "${prepared[@]}" "$image" start -d /no-downloader
+stop SIGTERM
