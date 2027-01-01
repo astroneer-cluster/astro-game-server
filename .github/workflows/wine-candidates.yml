@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['10.19', '11.19']
+        version: ['10.19', '11.19', '11.23']
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: astroneer-cluster/astro-wine
-          ref: 3af4a64f179758c18bd33e0d79bfec09089ebb5c
+          ref: 371ea55605b9ab17c7697c4c9c5aff291516935e
           persist-credentials: false
           path: wine
       - name: Build candidate

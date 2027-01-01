@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-ARG WINE_BASE=ghcr.io/birdhimself/base-wine@sha256:bdd3f62a2d6ccf013dec77f431e6bcca22452d4b8121a85fe2817417b2e29725
+ARG WINE_BASE=ghcr.io/astroneer-cluster/astro-wine@sha256:b635b47688d3245e83154538ae4b8452bd5ee26d400a03e82fe67b46d4616caf
 
 FROM rust:1.96.0-trixie@sha256:58fe97504a0e4cbba5d85599619a589923d3e779472a6fb0840d58d1c4ba99d7 AS build
 WORKDIR /build

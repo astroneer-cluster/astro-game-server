@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 image=$1
-version=${2:-10.19}
+version=${2:-11.23}
 docker run --rm --network none --entrypoint /bin/bash "$image" -ec '
     ! command -v python && ! command -v python3 || exit 1
     test ! -d /astrotux/venv
@@ -9,14 +9,20 @@ docker run --rm --network none --entrypoint /bin/bash "$image" -ec '
     astro-game-launcher genconfig -c /tmp/launcher.toml
     test -s /tmp/launcher.toml
     ./libs/depotdownloader -V
+    wine=(/opt/wine/bin/wine)
     if [[ $(uname -m) == aarch64 ]]; then
-        /usr/local/bin/box64 /opt/wine/bin/wine --version
-    else
-        /opt/wine/bin/wine --version
-    fi | grep -F "wine-$1."
+        wine=(/usr/local/bin/box64 "${wine[@]}")
+    fi
+    "${wine[@]}" --version | grep -F "wine-$1."
+    export WINEPREFIX=/tmp/wine-check WINEDEBUG=-all
+    mkdir "$WINEPREFIX"
+    "${wine[@]}" wineboot
+    "${wine[@]}" cmd /c echo astro-wine-ready | grep -F astro-wine-ready
+    "${wine[@]:0:${#wine[@]}-1}" /opt/wine/bin/wineserver -w
+    test -s "$WINEPREFIX/system.reg"
 ' check "$version"
 for port in 8777 29777; do
-    ASTRO_IMAGE= ASTRO_PORT="$port" docker compose config --format json |
+    ASTRO_IMAGE='' ASTRO_PORT="$port" docker compose config --format json |
         jq -e --arg port "$port" '
             (.services | length == 1) and
             (.services.game | .image == "astroneer-game-server:local" and
