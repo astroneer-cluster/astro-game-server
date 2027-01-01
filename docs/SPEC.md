@@ -1,6 +1,6 @@
 # Game runtime image
 
-The launcher runs an Astroneer Windows dedicated server under Wine on Linux. A single OCI image supports standalone Docker, prepared builds under Compose and isolated K3s trials. The image contains the Rust binary, the GPL-3.0 license, the pinned Wine 10.19 base, Box64 on arm64 and a checksum-verified DepotDownloader 3.4.0. The build and world come from runtime storage.
+The launcher runs an Astroneer Windows dedicated server under Wine on Linux. A single OCI image supports standalone Docker, prepared builds under Compose and isolated K3s trials. The image contains the Rust binary, the GPL-3.0 license, the pinned astro-wine 11.23 base, Box64 on arm64 and a checksum-verified DepotDownloader 3.4.0. The build and world come from runtime storage.
 
 ## Launch modes
 
@@ -68,4 +68,4 @@ A request to release this repository includes the versioned image and GitHub Rel
 
 ## Wine candidates
 
-Verify the two pinned astro-wine versions on native amd64 and arm64 using the existing image and lifecycle checks. Follow the [performance trial](wine-benchmark.md) for live acceptance before changing the default base.
+Verify Wine 10.19, 11.19 and 11.23 on native amd64 and arm64. The image check must initialize a fresh prefix without a network, run a Windows command and verify the registry before the simulated lifecycle checks. Follow the [performance trial](wine-benchmark.md) for live acceptance before switching deployed workloads. Record the exact version for each Steam test.
