@@ -286,7 +286,10 @@ echo "$WINEPREFIX" > cleanup"#,
     );
 
     // A second start must be able to acquire the same prefix after timeout.
-    executable(&root.join("wine"), "test \"$1\" = wineboot; echo restarted > retried; exit 1");
+    executable(
+        &root.join("wine"),
+        "test \"$1\" = wineboot; echo restarted > retried; exit 1",
+    );
     let retry = cli(root)
         .env("ASTRO_PUBLIC_IP", "192.0.2.14")
         .arg("start")

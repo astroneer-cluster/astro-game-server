@@ -16,7 +16,17 @@ docker run --rm --network none --entrypoint /bin/bash "$image" -ec '
     "${wine[@]}" --version | grep -F "wine-$1."
     export WINEPREFIX=/tmp/wine-check WINEDEBUG=-all
     mkdir "$WINEPREFIX"
-    "${wine[@]}" wineboot
+    set -o pipefail
+    for state in fresh existing; do
+        start=$(date +%s%3N)
+        "${wine[@]}" wineboot 2>&1 | tee /tmp/wineboot.log
+        echo "$state wineboot took $(( $(date +%s%3N) - start )) ms"
+        if grep -qi freetype /tmp/wineboot.log; then
+            echo "FreeType warning during $state wineboot" >&2
+            exit 1
+        fi
+        "${wine[@]:0:${#wine[@]}-1}" /opt/wine/bin/wineserver -w
+    done
     "${wine[@]}" cmd /c echo astro-wine-ready | grep -F astro-wine-ready
     "${wine[@]:0:${#wine[@]}-1}" /opt/wine/bin/wineserver -w
     test -s "$WINEPREFIX/system.reg"
