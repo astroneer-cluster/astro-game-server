@@ -7,9 +7,25 @@ use std::{
 use crate::domain::build_version;
 
 const MAX_VERSION_LINE: usize = 4096;
+const DOWNLOAD_MARKER: &str = ".astro-download-in-progress";
 
 /// Validate a local Steam build without modifying it or starting the game.
 pub fn validate_prepared_build(directory: &Path) -> io::Result<String> {
+    let marker = directory.join(DOWNLOAD_MARKER);
+    match fs::symlink_metadata(&marker) {
+        Ok(_) => {
+            return Err(invalid_artifact(
+                &marker,
+                "unfinished Steam download, retry update",
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(at_path(&marker, error)),
+    }
+    validate_files(directory)
+}
+
+fn validate_files(directory: &Path) -> io::Result<String> {
     let executable = directory.join("AstroServer.exe");
     let metadata = fs::metadata(&executable).map_err(|error| at_path(&executable, error))?;
     if !metadata.is_file() || metadata.len() == 0 {

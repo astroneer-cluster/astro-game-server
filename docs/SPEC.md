@@ -10,11 +10,13 @@ The launcher runs an Astroneer Windows dedicated server under Wine on Linux. A s
 | `start` | Use the supplied launcher configuration. Set `AutoUpdateServer = false` for a shared build. Reject incomplete files before invoking Wine, Steam, PlayFab or changing game settings. |
 | `preflight DIR` | Validate the executable and version offline and print the numeric version. |
 | `install` | Run DepotDownloader with validation. Require a complete build after exit zero. |
-| `update` | Install a missing build or check for a newer Steam build. Attempt an update when the version service fails. Explicit failures return nonzero. Only automatic startup refresh may fall back to a still valid build. |
+| `update` | Install a missing build or check for a newer Steam build. Attempt an update when the version service fails. A failed in-place download blocks startup until validation succeeds. |
 | `genconfig` | Create the TOML file or add missing defaults, keeping operator settings. Ordinary startup reads the file without rewriting it. |
 | `configure` | Set an approved advertised IPv4 and UDP port in the specified WindowsServer INI directory. With `--initialize-rcon`, set TCP 1234 and create a password only when empty. |
 
 `preflight` reads the files without a game process or network access. `AstroServer.exe` must be a nonempty regular file. The first line of `build.version` is UTF-8 with at most 4096 bytes. A BOM, LF and CRLF are accepted. The version needs at least two numeric components, so `1.47.12.0-DS-SHP` gives `1.47.12.0`. The exit code is 1 for a bad build and 2 for wrong usage.
+
+Before invoking DepotDownloader, take an exclusive lock on the build directory and persist `.astro-download-in-progress` there. Leave the marker in place after an error, cancellation, interrupted process or incomplete download. The executable and version alone cannot prove that an in-place update preserved the previous build. Reject marked builds in offline preflight and prepared mode. Managed startup, automatic refresh and explicit update must retry the download even if the version service reports the same version. Clear the marker only after successful download and validation. Keep the existing `Astro/Saved` volume contents in place throughout. A prepared read-only build needs no writes.
 
 Run `astro-game-launcher --help` for options. The working directory is `/astrotux`. Keep path arguments relative to that directory or use absolute paths. The default build directory is `AstroneerServer`. The game saves to `Astro/Saved` beneath it.
 

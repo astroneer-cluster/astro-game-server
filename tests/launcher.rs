@@ -140,6 +140,46 @@ fn rejects_failed_and_partial_downloads_including_managed_first_boot() {
 }
 
 #[test]
+fn failed_install_cannot_be_mistaken_for_a_valid_build_on_the_next_launch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let build = root.join("AstroneerServer");
+    let tool = root.join("depot");
+    fs::write(
+        root.join("launcher.toml"),
+        "[launcher]\nAutoUpdateServer=false\n",
+    )
+    .unwrap();
+    fs::create_dir_all(build.join("Astro/Saved/Config")).unwrap();
+    fs::write(build.join("Astro/Saved/Config/settings"), "preserve").unwrap();
+    fs::write(build.join("AstroServer.exe"), "original").unwrap();
+    fs::write(build.join("build.version"), "1.10.0").unwrap();
+    executable(&tool, "echo partial > \"$6/AstroServer.exe\"; exit 1");
+    let install = || {
+        cli(root)
+            .args(["install", "-d"])
+            .arg(&tool)
+            .output()
+            .unwrap()
+    };
+    assert!(!install().status.success());
+    let check = || cli(root).arg("preflight").arg(&build).output().unwrap();
+    assert!(!check().status.success());
+    assert!(!cli(root).arg("start").output().unwrap().status.success());
+    assert!(!root.join("winepfx").exists());
+    executable(
+        &tool,
+        "echo complete > \"$6/AstroServer.exe\"; echo 1.11.0 > \"$6/build.version\"",
+    );
+    assert!(install().status.success());
+    assert_eq!(String::from_utf8(check().stdout).unwrap().trim(), "1.11.0");
+    assert_eq!(
+        fs::read_to_string(build.join("Astro/Saved/Config/settings")).unwrap(),
+        "preserve"
+    );
+}
+
+#[test]
 fn prepared_mode_rejects_missing_artifacts_before_any_other_side_effect() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
