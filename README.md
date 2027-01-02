@@ -36,6 +36,8 @@ Allow the first boot time to download the game and initialize Wine. Forward the 
 
 Docker stores the build and `Astro/Saved` tree in the project's named `server` volume. Keep the same Compose project name and port settings across restarts. Put persistent environment choices in a private `.env` file. To update or recreate the server, stop it first and back up the volume.
 
+If an update fails or is interrupted, retry the update before starting the game. The launcher keeps `.astro-download-in-progress` in the build directory until Steam completes validation. An interrupted download can leave files from different versions even when the executable and version file are present.
+
 ```sh
 docker compose stop game
 # Optional explicit update while the game is stopped

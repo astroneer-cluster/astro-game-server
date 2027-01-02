@@ -1,6 +1,6 @@
-use super::{process, validate_prepared_build};
+use super::{DOWNLOAD_MARKER, process, validate_files, validate_prepared_build};
 use anyhow::{Context, Result, ensure};
-use std::{path::Path, process::Command, sync::atomic::AtomicBool, time::Duration};
+use std::{fs, path::Path, process::Command, sync::atomic::AtomicBool, time::Duration};
 
 #[derive(Clone, Copy)]
 pub enum Mode {
@@ -65,17 +65,31 @@ pub fn prepare(
         }
         _ => {}
     }
-    if let Err(error) = download() {
-        if matches!(mode, Mode::Automatic)
-            && installed.is_ok()
-            && let Ok(version) = validate_prepared_build(dir)
-        {
-            eprintln!("Automatic update failed. Using the existing server build {version}.");
-            return Ok(version);
+    // DepotDownloader writes directly into the mounted build. A failed write may
+    // leave the old version file and a nonempty executable from a different build.
+    fs::create_dir_all(dir)?;
+    let directory = fs::File::open(dir)?;
+    directory
+        .try_lock()
+        .context("lock Steam build for download")?;
+    let marker = dir.join(DOWNLOAD_MARKER);
+    match fs::File::create_new(&marker) {
+        Ok(file) => file.sync_all()?,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            ensure!(
+                fs::symlink_metadata(&marker)?.is_file(),
+                "invalid Steam download marker"
+            );
         }
-        return Err(error);
+        Err(error) => return Err(error.into()),
     }
-    validate_prepared_build(dir).context("Steam did not produce a complete dedicated server build")
+    directory.sync_all()?;
+    download()?;
+    let version =
+        validate_files(dir).context("Steam did not produce a complete dedicated server build")?;
+    fs::remove_file(marker)?;
+    directory.sync_all()?;
+    Ok(version)
 }
 
 #[cfg(test)]
@@ -122,17 +136,52 @@ mod tests {
     }
 
     #[test]
-    fn fallback_requires_automatic_mode_and_a_still_valid_build() {
+    fn partial_refresh_cannot_run_or_pass_offline_validation_after_restart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        fs::write(dir.join("AstroServer.exe"), "old binary").unwrap();
+        fs::write(dir.join("build.version"), "1.10.0").unwrap();
+        let saved = dir.join("Astro/Saved/SaveGames");
+        fs::create_dir_all(&saved).unwrap();
+        fs::write(saved.join("world"), "progress").unwrap();
+        let refresh = prepare(
+            dir,
+            Mode::Automatic,
+            || {
+                fs::write(dir.join("AstroServer.exe"), "partial")?;
+                bail!("cancelled")
+            },
+            || Ok("1.11.0".into()),
+        );
+        assert!(refresh.is_err());
+        assert!(validate_prepared_build(dir).is_err());
+        assert!(prepare(dir, Mode::Prepared, || panic!(), || panic!()).is_err());
+        let version = prepare(
+            dir,
+            Mode::Managed,
+            || {
+                fs::write(dir.join("AstroServer.exe"), "complete")?;
+                fs::write(dir.join("build.version"), "1.11.0")?;
+                Ok(())
+            },
+            || panic!(),
+        )
+        .unwrap();
+        assert_eq!(version, "1.11.0");
+        assert_eq!(validate_prepared_build(dir).unwrap(), version);
+        assert_eq!(fs::read_to_string(saved.join("world")).unwrap(), "progress");
+    }
+
+    #[test]
+    fn interrupted_download_requires_a_successful_retry() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         fs::write(dir.join("AstroServer.exe"), "game").unwrap();
         fs::write(dir.join("build.version"), "1.10.0").unwrap();
         let offline = || bail!("unavailable");
         assert!(prepare(dir, Mode::Update, || bail!("failed"), offline).is_err());
-        assert_eq!(
-            prepare(dir, Mode::Automatic, || bail!("failed"), offline).unwrap(),
-            "1.10.0"
-        );
+        assert!(prepare(dir, Mode::Automatic, || bail!("failed"), offline).is_err());
+        assert!(validate_prepared_build(dir).is_err());
         assert!(
             prepare(
                 dir,
