@@ -30,7 +30,7 @@ fn generates_a_nested_config_and_preserves_existing_operator_settings() {
         table["launcher"]["AstroServerPath"].as_str(),
         Some("AstroneerServer")
     );
-    assert_eq!(table["launcher"]["WineBootTimeout"].as_integer(), Some(30));
+    assert_eq!(table["launcher"]["WineBootTimeout"].as_integer(), Some(300));
     let original = "[launcher]\nAutoUpdateServer = false\n# preserve comment\nCustom = 42\n";
     fs::write(&config, original).unwrap();
     assert!(
@@ -284,6 +284,16 @@ echo "$WINEPREFIX" > cleanup"#,
         fs::read_to_string(build.join("cleanup")).unwrap().trim(),
         root.join("winepfx").to_str().unwrap()
     );
+
+    // A second start must be able to acquire the same prefix after timeout.
+    executable(&root.join("wine"), "test \"$1\" = wineboot; echo restarted > retried; exit 1");
+    let retry = cli(root)
+        .env("ASTRO_PUBLIC_IP", "192.0.2.14")
+        .arg("start")
+        .output()
+        .unwrap();
+    assert_eq!(retry.status.code(), Some(1), "{retry:?}");
+    assert!(build.join("retried").is_file(), "{retry:?}");
 }
 
 #[test]
