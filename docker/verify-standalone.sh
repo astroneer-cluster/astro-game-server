@@ -27,7 +27,9 @@ start() {
         fi
         sleep 5
     done
-    echo 'No ready game within 900 seconds' >&2
+    docker inspect --format 'Container state {{.State.Status}}, exit code {{.State.ExitCode}}' "$container"
+    docker logs "$container" 2>&1 | grep -E '^(Error:|Caused by:|    [0-9]+:|    (Steam|PlayFab|Wine|process|read|initialize|check)|Astroneer dedicated server |PlayFab registered|Dedicated Server ready)' | tail -15 || true
+    echo 'Game exited or failed to become ready within 900 seconds' >&2
     return 1
 }
 stop() {
