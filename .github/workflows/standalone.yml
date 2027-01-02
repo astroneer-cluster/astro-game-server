@@ -1,0 +1,26 @@
+name: Standalone server rehearsal
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - docker/verify-standalone.sh
+      - .github/workflows/standalone.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build the candidate locally
+        run: docker build --build-arg "SOURCE_REVISION=$GITHUB_SHA" -t astroneer-game-server:ci .
+      - name: Check a fresh Steam build and retained volume
+        run: |
+          shellcheck docker/verify-standalone.sh
+          bash docker/verify-standalone.sh
