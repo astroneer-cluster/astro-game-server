@@ -14,7 +14,7 @@ Run an Astroneer dedicated server from one Linux Docker image for independent op
 ## Status
 
 - G-3 and the source part of G-4 are complete with v0.1.0.
-- G-2 works for static K3s servers since astroctl 0.10.0. Servers created through the API and arm64 on K3s are open in [cluster #49](https://github.com/astroneer-cluster/astroneeer-cluster/issues/49). The default image of cluster Compose is open in the orchestrator.
-- G-1 is built and tested with fixtures. The live Steam check is open in [#5](https://github.com/astroneer-cluster/astro-game-server/issues/5).
+- G-2 works for static K3s servers since astroctl 0.10.0. [Cluster #49](https://github.com/astroneer-cluster/astroneeer-cluster/issues/49) covers new API registrations. The [ARM64 record](https://github.com/astroneer-cluster/astroneeer-cluster/blob/main/docs/verification/arm64-orbstack.md) distinguishes the released image tests from Steam play with a separate local build.
+- G-1 is built and tested with fixtures. [#5](https://github.com/astroneer-cluster/astro-game-server/issues/5) closed on K3s operator confirmation. [#23](https://github.com/astroneer-cluster/astro-game-server/issues/23) tracks standalone Compose. Record server startup and persistence separately from a Steam player joining and seeing saved progress.
 
 The [SPEC](SPEC.md) describes the current runtime.
