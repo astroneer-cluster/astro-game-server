@@ -50,7 +50,7 @@ impl Default for Config {
             astro_server_path: "AstroneerServer".into(),
             override_wine_path: PathBuf::new(),
             wine_prefix_path: "winepfx".into(),
-            wine_boot_timeout: 30,
+            wine_boot_timeout: 300,
             log_path: "logs".into(),
             playfab_api_interval: 2,
             server_status_interval: 3.0,
