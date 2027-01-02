@@ -13,7 +13,7 @@ Use `main` as the trunk, start short-lived topic branches from current `main`, a
 3. Implement on a topic branch. Use TDD for behavior changes and Tidy First to separate cleanup from behavior. Preserve unrelated work.
 4. Open a PR against `main` with the issue, SPEC, verification evidence, and integration limits. Obtain independent review, address blocking findings and merge after applicable approvals and CI.
 
-Track active work on the [Astroneer Cluster board](https://github.com/orgs/astroneer-cluster/projects/3/views/1). Record the next action and dependencies, use `Refs` for partial work, and close the issue after its acceptance criteria are verified. Record the merged PR and confirm the board status. Keep publication and deployment within the requested scope.
+Track active work on the [Astroneer Cluster board](https://github.com/orgs/astroneer-cluster/projects/4/views/1). Record the next action and dependencies, use `Refs` for partial work, and close the issue after its acceptance criteria are verified. Record the merged PR and confirm the board status. Keep publication and deployment within the requested scope.
 
 ## Repository Work and Verification
 
